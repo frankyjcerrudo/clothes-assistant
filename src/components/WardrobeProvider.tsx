@@ -88,6 +88,7 @@ interface WardrobeContextValue {
     email: string,
     password: string
   ) => Promise<{ error?: string; needsEmailConfirmation?: boolean }>;
+  signInWithGoogle: () => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
   createHousehold: (
     name: string,
@@ -265,6 +266,23 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
 
     const supabase = getSupabaseBrowserClient();
 
+    // Show OAuth error returned in query/hash if any and clean the URL
+    if (typeof window !== "undefined") {
+      const searchParams = new URLSearchParams(window.location.search);
+      const hashParams = new URLSearchParams(
+        window.location.hash.startsWith("#")
+          ? window.location.hash.slice(1)
+          : window.location.hash
+      );
+      const oauthError =
+        searchParams.get("error_description") ||
+        hashParams.get("error_description");
+      if (oauthError) {
+        notify(`Error al iniciar sesión con Google: ${oauthError}`);
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+    }
+
     void supabase.auth.getUser().then(({ data }) => {
       if (!mounted) return;
       const user = data.user
@@ -277,6 +295,13 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
+      if (
+        event === "SIGNED_IN" &&
+        typeof window !== "undefined" &&
+        window.location.search.includes("code=")
+      ) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
       if (
         event === "SIGNED_IN" ||
         event === "SIGNED_OUT" ||
@@ -296,7 +321,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         window.clearTimeout(toastTimerRef.current);
       }
     };
-  }, [loadCloudSession, loadLocal, refreshHealth]);
+  }, [loadCloudSession, loadLocal, notify, refreshHealth]);
 
   // Realtime sync between the couple's devices
   useEffect(() => {
@@ -735,6 +760,32 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const signInWithGoogle = useCallback(async () => {
+    try {
+      const supabase = getSupabaseBrowserClient();
+      const basePath = process.env.NEXT_PUBLIC_BASE_PATH?.trim() || "";
+      const redirectTo = `${window.location.origin}${basePath}/settings/`;
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo,
+          queryParams: {
+            prompt: "select_account",
+          },
+        },
+      });
+      if (error) return { error: error.message };
+      return {};
+    } catch (err) {
+      return {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Error al iniciar sesión con Google.",
+      };
+    }
+  }, []);
+
   const signOut = useCallback(async () => {
     try {
       const supabase = getSupabaseBrowserClient();
@@ -870,6 +921,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         refreshHealth,
         signInWithPassword,
         signUpWithPassword,
+        signInWithGoogle,
         signOut,
         createHousehold,
         joinHousehold,
