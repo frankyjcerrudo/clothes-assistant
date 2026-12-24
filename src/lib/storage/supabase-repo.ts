@@ -477,14 +477,18 @@ export async function saveCloudOutfit(
   outfit: Outfit
 ): Promise<Outfit> {
   const supabase = getSupabaseBrowserClient();
-  let previewPath = outfit.previewStoragePath ?? null;
+  const oldPreviewPath = outfit.previewStoragePath ?? null;
+  let previewPath = oldPreviewPath;
   let previewUrl = outfit.previewImageUrl;
 
-  if (outfit.previewImageUrl?.startsWith("data:")) {
+  if (!outfit.previewImageUrl) {
+    previewPath = null;
+    previewUrl = undefined;
+  } else if (outfit.previewImageUrl.startsWith("data:")) {
     previewPath = await uploadDataUrlToStorage(
       householdId,
       "outfits",
-      outfit.id,
+      `${outfit.id}-${Date.now()}`,
       outfit.previewImageUrl
     );
     const signedMap = await createSignedUrlMap([previewPath]);
@@ -511,6 +515,14 @@ export async function saveCloudOutfit(
 
   if (error) {
     throw new Error(error.message);
+  }
+
+  if (oldPreviewPath && oldPreviewPath !== previewPath) {
+    try {
+      await supabase.storage.from(STORAGE_BUCKET).remove([oldPreviewPath]);
+    } catch {
+      // Best-effort cleanup; do not fail the save if removal fails
+    }
   }
 
   return {

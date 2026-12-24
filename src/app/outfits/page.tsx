@@ -2,7 +2,14 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { Heart, Image as ImageIcon, Plus, Sparkles, Trash2 } from "lucide-react";
+import {
+  Heart,
+  Image as ImageIcon,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import {
   CATEGORY_LABELS,
   MEMBER_TONE_STYLES,
@@ -29,8 +36,19 @@ export default function OutfitsPage() {
 
   const [tab, setTab] = useState<"saved" | "create">("saved");
   const [ownerFilter, setOwnerFilter] = useState<"all" | string>(activeScope);
+  const [editingOutfitId, setEditingOutfitId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [generatingId, setGeneratingId] = useState<string | null>(null);
+
+  const editingOutfit = useMemo(
+    () =>
+      editingOutfitId
+        ? outfits.find((o) => o.id === editingOutfitId) ?? null
+        : null,
+    [editingOutfitId, outfits]
+  );
+
+  const isEditorOpen = tab === "create" || Boolean(editingOutfit);
 
   const visibleOutfits = useMemo(
     () =>
@@ -109,11 +127,19 @@ export default function OutfitsPage() {
 
         <button
           type="button"
-          onClick={() => setTab(tab === "create" ? "saved" : "create")}
+          onClick={() => {
+            if (isEditorOpen) {
+              setEditingOutfitId(null);
+              setTab("saved");
+            } else {
+              setEditingOutfitId(null);
+              setTab("create");
+            }
+          }}
           className="pressable hover-primary h-9 px-3.5 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[13px] font-medium flex items-center gap-1.5 cursor-pointer"
         >
           <Plus className="w-4 h-4" strokeWidth={1.75} />
-          <span>{tab === "create" ? "Ver guardados" : "Crear outfit"}</span>
+          <span>{isEditorOpen ? "Ver guardados" : "Crear outfit"}</span>
         </button>
       </div>
 
@@ -122,9 +148,12 @@ export default function OutfitsPage() {
         <div className="flex items-center gap-5">
           <button
             type="button"
-            onClick={() => setTab("saved")}
+            onClick={() => {
+              setEditingOutfitId(null);
+              setTab("saved");
+            }}
             className={`pb-2.5 text-[14px] border-b-2 -mb-px cursor-pointer transition-colors num ${
-              tab === "saved"
+              !isEditorOpen
                 ? "border-[var(--primary)] text-[var(--text)] font-medium"
                 : "border-transparent text-[var(--muted)]"
             }`}
@@ -133,18 +162,26 @@ export default function OutfitsPage() {
           </button>
           <button
             type="button"
-            onClick={() => setTab("create")}
+            onClick={() => {
+              setEditingOutfitId(null);
+              setTab("create");
+            }}
             className={`pb-2.5 text-[14px] border-b-2 -mb-px cursor-pointer transition-colors ${
-              tab === "create"
+              tab === "create" && !editingOutfit
                 ? "border-[var(--primary)] text-[var(--text)] font-medium"
                 : "border-transparent text-[var(--muted)]"
             }`}
           >
             Crear outfit
           </button>
+          {editingOutfit && (
+            <span className="pb-2.5 text-[14px] border-b-2 -mb-px border-[var(--primary)] text-[var(--text)] font-medium">
+              Editar outfit
+            </span>
+          )}
         </div>
 
-        {tab === "saved" && (
+        {!isEditorOpen && (
           <div
             role="group"
             aria-label="Filtrar outfits por persona"
@@ -179,8 +216,21 @@ export default function OutfitsPage() {
         )}
       </div>
 
-      {tab === "create" ? (
-        <OutfitBuilder onSaved={() => setTab("saved")} />
+      {editingOutfit ? (
+        <OutfitBuilder
+          key={editingOutfit.id}
+          initialOutfit={editingOutfit}
+          onSaved={() => {
+            setEditingOutfitId(null);
+            setTab("saved");
+          }}
+          onCancel={() => {
+            setEditingOutfitId(null);
+            setTab("saved");
+          }}
+        />
+      ) : tab === "create" ? (
+        <OutfitBuilder key="new" onSaved={() => setTab("saved")} />
       ) : visibleOutfits.length === 0 ? (
         <div className="rounded-[8px] border border-dashed border-[var(--control)] bg-[var(--surface)] px-6 py-12 text-center">
           <p className="text-[15px] font-medium text-[var(--text)]">
@@ -300,23 +350,36 @@ export default function OutfitsPage() {
                   )}
 
                   <div className="mt-auto pt-3 border-t border-[var(--rule)] flex items-center justify-between gap-2">
-                    {!outfit.previewImageUrl && geminiConfigured ? (
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        disabled={generatingId === outfit.id}
-                        onClick={() => void handleGenerateLookbook(outfit)}
-                        className="pressable hover-surface h-8 px-2.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        onClick={() => {
+                          setConfirmDeleteId(null);
+                          setEditingOutfitId(outfit.id);
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className="pressable hover-surface h-8 px-2.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
                       >
-                        <ImageIcon className="w-3.5 h-3.5" strokeWidth={1.6} />
-                        <span>
-                          {generatingId === outfit.id
-                            ? "Generando..."
-                            : "Lookbook IA"}
-                        </span>
+                        <Pencil className="w-3.5 h-3.5" strokeWidth={1.6} />
+                        <span>Editar</span>
                       </button>
-                    ) : (
-                      <span />
-                    )}
+
+                      {!outfit.previewImageUrl && geminiConfigured && (
+                        <button
+                          type="button"
+                          disabled={generatingId === outfit.id}
+                          onClick={() => void handleGenerateLookbook(outfit)}
+                          className="pressable hover-surface h-8 px-2.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" strokeWidth={1.6} />
+                          <span>
+                            {generatingId === outfit.id
+                              ? "Generando..."
+                              : "Lookbook IA"}
+                          </span>
+                        </button>
+                      )}
+                    </div>
 
                     {confirmDeleteId === outfit.id ? (
                       <div className="flex items-center gap-1.5">

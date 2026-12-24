@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, Image as ImageIcon, Sparkles, User } from "lucide-react";
+import { Check, Image as ImageIcon, LayoutGrid, Sparkles, User } from "lucide-react";
 import {
   CATEGORY_LABELS,
   CATEGORY_ORDER,
@@ -15,10 +15,16 @@ import { useWardrobe } from "./WardrobeProvider";
 import { OutfitCollage } from "./OutfitCollage";
 
 interface OutfitBuilderProps {
+  initialOutfit?: Outfit | null;
   onSaved: () => void;
+  onCancel?: () => void;
 }
 
-export function OutfitBuilder({ onSaved }: OutfitBuilderProps) {
+export function OutfitBuilder({
+  initialOutfit = null,
+  onSaved,
+  onCancel,
+}: OutfitBuilderProps) {
   const {
     members,
     garments,
@@ -26,23 +32,32 @@ export function OutfitBuilder({ onSaved }: OutfitBuilderProps) {
     currentMemberId,
     geminiConfigured,
     addOutfit,
+    updateOutfit,
     notify,
   } = useWardrobe();
+
+  const isEditing = Boolean(initialOutfit);
 
   const defaultOwner =
     activeScope !== "all" && members.some((m) => m.id === activeScope)
       ? activeScope
       : currentMemberId || members[0]?.id || "";
 
-  const [ownerId, setOwnerId] = useState(defaultOwner);
-  const [createdById, setCreatedById] = useState(
-    currentMemberId || defaultOwner
+  const [ownerId, setOwnerId] = useState(
+    initialOutfit?.ownerId ?? defaultOwner
   );
-  const [name, setName] = useState("");
-  const [occasion, setOccasion] = useState<string>(OCCASION_OPTIONS[0]);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [createdById, setCreatedById] = useState(
+    initialOutfit?.createdByMemberId ?? (currentMemberId || defaultOwner)
+  );
+  const [name, setName] = useState(initialOutfit?.name ?? "");
+  const [occasion, setOccasion] = useState<string>(
+    initialOutfit?.occasion ?? OCCASION_OPTIONS[0]
+  );
+  const [selectedIds, setSelectedIds] = useState<string[]>(
+    initialOutfit?.garmentIds ?? []
+  );
   const [previewImageUrl, setPreviewImageUrl] = useState<string | undefined>(
-    undefined
+    initialOutfit?.previewImageUrl
   );
   const [generatingMode, setGeneratingMode] = useState<
     null | "flatlay" | "tryon"
@@ -148,20 +163,39 @@ export function OutfitBuilder({ onSaved }: OutfitBuilderProps) {
     if (selectedIds.length === 0 || isSaving) return;
 
     setIsSaving(true);
-    const outfit: Outfit = {
-      id: crypto.randomUUID(),
-      ownerId,
-      createdByMemberId: createdById || ownerId,
-      name: name.trim() || `${occasion} (${selectedGarments.length} prendas)`,
-      occasion,
-      garmentIds: selectedIds,
-      previewImageUrl,
-      isAiGenerated: Boolean(previewImageUrl),
-      isFavorite: false,
-      createdAt: new Date().toISOString(),
-    };
+    const resolvedName =
+      name.trim() || `${occasion} (${selectedGarments.length} prendas)`;
 
-    await addOutfit(outfit);
+    if (initialOutfit) {
+      await updateOutfit({
+        ...initialOutfit,
+        ownerId,
+        createdByMemberId: createdById || ownerId,
+        name: resolvedName,
+        occasion,
+        garmentIds: selectedIds,
+        previewImageUrl,
+        previewStoragePath: initialOutfit.previewStoragePath,
+        isAiGenerated: initialOutfit.isAiGenerated || Boolean(previewImageUrl),
+      });
+      notify("Outfit actualizado.");
+    } else {
+      const outfit: Outfit = {
+        id: crypto.randomUUID(),
+        ownerId,
+        createdByMemberId: createdById || ownerId,
+        name: resolvedName,
+        occasion,
+        garmentIds: selectedIds,
+        previewImageUrl,
+        isAiGenerated: Boolean(previewImageUrl),
+        isFavorite: false,
+        createdAt: new Date().toISOString(),
+      };
+
+      await addOutfit(outfit);
+    }
+
     setIsSaving(false);
     onSaved();
   };
@@ -214,6 +248,17 @@ export function OutfitBuilder({ onSaved }: OutfitBuilderProps) {
             </button>
           </div>
 
+          {previewImageUrl && (
+            <button
+              type="button"
+              onClick={() => setPreviewImageUrl(undefined)}
+              className="pressable hover-surface h-8 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--muted)] flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
+              <span>Usar collage de prendas</span>
+            </button>
+          )}
+
           {!geminiConfigured && (
             <p className="text-[12px] text-[var(--faint)]">
               Configura el secreto <code className="font-mono">GEMINI_API_KEY</code>{" "}
@@ -231,18 +276,32 @@ export function OutfitBuilder({ onSaved }: OutfitBuilderProps) {
             </p>
           )}
 
-          <button
-            type="submit"
-            disabled={selectedGarments.length === 0 || isSaving}
-            className="pressable hover-primary h-10 px-4 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[13px] font-medium flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-          >
-            <Check className="w-4 h-4" strokeWidth={1.8} />
-            <span>
-              {isSaving
-                ? "Guardando..."
-                : `Guardar outfit (${selectedGarments.length})`}
-            </span>
-          </button>
+          <div className="flex flex-col gap-2">
+            <button
+              type="submit"
+              disabled={selectedGarments.length === 0 || isSaving}
+              className="pressable hover-primary h-10 px-4 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[13px] font-medium flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            >
+              <Check className="w-4 h-4" strokeWidth={1.8} />
+              <span>
+                {isSaving
+                  ? "Guardando..."
+                  : isEditing
+                    ? `Guardar cambios (${selectedGarments.length})`
+                    : `Guardar outfit (${selectedGarments.length})`}
+              </span>
+            </button>
+
+            {isEditing && onCancel && (
+              <button
+                type="button"
+                onClick={onCancel}
+                className="pressable hover-surface h-9 px-4 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[13px] font-medium text-[var(--muted)] cursor-pointer"
+              >
+                Cancelar
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -323,6 +382,9 @@ export function OutfitBuilder({ onSaved }: OutfitBuilderProps) {
               onChange={(e) => setOccasion(e.target.value)}
               className="w-full h-10 px-2.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[14px] text-[var(--text)]"
             >
+              {!(OCCASION_OPTIONS as readonly string[]).includes(occasion) && (
+                <option value={occasion}>{occasion}</option>
+              )}
               {OCCASION_OPTIONS.map((opt) => (
                 <option key={opt} value={opt}>
                   {opt}
@@ -377,11 +439,19 @@ export function OutfitBuilder({ onSaved }: OutfitBuilderProps) {
                             : "border-[var(--border)] bg-[var(--ground)] hover-border"
                         }`}
                       >
-                        <div className="aspect-[4/5] w-full rounded-[4px] bg-[var(--surface)] p-2 flex items-center justify-center">
+                        <div
+                          className={`aspect-[4/5] w-full rounded-[4px] bg-[var(--surface)] flex items-center justify-center ${
+                            item.studioEnhanced ? "overflow-hidden" : "p-2"
+                          }`}
+                        >
                           <img
                             src={item.imageUrl}
                             alt={item.name}
-                            className="w-full h-full object-contain"
+                            className={
+                              item.studioEnhanced
+                                ? "w-full h-full object-cover"
+                                : "w-full h-full object-contain"
+                            }
                           />
                         </div>
                         <span className="text-[12px] font-medium text-[var(--text)] line-clamp-1">
