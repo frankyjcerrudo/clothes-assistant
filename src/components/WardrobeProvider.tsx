@@ -115,8 +115,12 @@ function isRealLocalGarment(g: Garment): boolean {
 }
 
 export function WardrobeProvider({ children }: { children: React.ReactNode }) {
-  const [members, setMembers] = useState<WardrobeMember[]>(DEMO_MEMBERS);
-  const [garments, setGarments] = useState<Garment[]>(DEMO_GARMENTS);
+  const [members, setMembers] = useState<WardrobeMember[]>(() =>
+    isSupabaseConfigured() ? [] : DEMO_MEMBERS
+  );
+  const [garments, setGarments] = useState<Garment[]>(() =>
+    isSupabaseConfigured() ? [] : DEMO_GARMENTS
+  );
   const [outfits, setOutfits] = useState<Outfit[]>([]);
   const [activeScope, setActiveScope] = useState<"all" | string>("all");
   const [isLoading, setIsLoading] = useState(true);
@@ -199,10 +203,16 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
       setAuthUser(user);
       if (!user) {
         setHousehold(null);
-        const local = await loadLocal();
-        setMembers(local.members);
-        setGarments(local.garments);
-        setOutfits(local.outfits);
+        if (isSupabaseConfigured()) {
+          setMembers([]);
+          setGarments([]);
+          setOutfits([]);
+        } else {
+          const local = await loadLocal();
+          setMembers(local.members);
+          setGarments(local.garments);
+          setOutfits(local.outfits);
+        }
         setActiveScope("all");
         setAuthLoading(false);
         setIsLoading(false);
@@ -764,7 +774,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
     try {
       const supabase = getSupabaseBrowserClient();
       const basePath = process.env.NEXT_PUBLIC_BASE_PATH?.trim() || "";
-      const redirectTo = `${window.location.origin}${basePath}/settings/`;
+      const redirectTo = `${window.location.origin}${basePath}/`;
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {

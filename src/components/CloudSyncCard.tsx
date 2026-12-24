@@ -517,60 +517,62 @@ export function CloudSyncCard() {
             </button>
           </div>
 
-          {/* Local -> Cloud Migration */}
-          <div className="pt-3 border-t border-[var(--rule)] flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-[13px] font-medium text-[var(--text)]">
-                  Migración desde este navegador
-                  {localPendingCount > 0
-                    ? ` (${localPendingCount} prendas reales detectadas)`
-                    : ""}
-                </p>
-                <p className="text-[12px] text-[var(--muted)]">
-                  Sube las prendas y outfits que guardaste en modo local al
-                  hogar compartido en la nube.
-                </p>
+          {/* Local -> Cloud Migration (only shown when local real items exist) */}
+          {localPendingCount > 0 && (
+            <div className="pt-3 border-t border-[var(--rule)] flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-[13px] font-medium text-[var(--text)]">
+                    Migración desde este navegador ({localPendingCount} prendas
+                    reales detectadas)
+                  </p>
+                  <p className="text-[12px] text-[var(--muted)]">
+                    Sube las prendas y outfits que guardaste antes en local al
+                    hogar compartido en la nube.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={migrating}
+                  onClick={() => void handleMigrate()}
+                  className="pressable hover-primary h-9 px-3.5 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  <Upload className="w-4 h-4" strokeWidth={1.6} />
+                  <span>{migrating ? "Subiendo..." : "Subir a la nube"}</span>
+                </button>
               </div>
 
-              <button
-                type="button"
-                disabled={migrating}
-                onClick={() => void handleMigrate()}
-                className="pressable hover-primary h-9 px-3.5 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
-              >
-                <Upload className="w-4 h-4" strokeWidth={1.6} />
-                <span>{migrating ? "Subiendo..." : "Subir a la nube"}</span>
-              </button>
+              <label className="flex items-center gap-2 text-[12px] text-[var(--muted)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={includeDemo}
+                  onChange={(e) => setIncludeDemo(e.target.checked)}
+                  className="w-4 h-4 accent-[var(--accent)]"
+                />
+                <span>Incluir también las prendas de ejemplo</span>
+              </label>
+
+              {migrating && (
+                <div className="rounded-[6px] border border-[var(--border)] bg-[var(--ground)] p-3">
+                  <div className="flex items-center justify-between gap-2 text-[12px] mb-1.5">
+                    <span className="text-[var(--text)] truncate">
+                      {migrateLabel}
+                    </span>
+                    <span className="num text-[var(--muted)]">
+                      {migratePct}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-[var(--active)] overflow-hidden">
+                    <div
+                      className="h-full bg-[var(--accent)] transition-all duration-200"
+                      style={{ width: `${Math.max(4, migratePct)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
-
-            <label className="flex items-center gap-2 text-[12px] text-[var(--muted)] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={includeDemo}
-                onChange={(e) => setIncludeDemo(e.target.checked)}
-                className="w-4 h-4 accent-[var(--accent)]"
-              />
-              <span>Incluir también las prendas de ejemplo</span>
-            </label>
-
-            {migrating && (
-              <div className="rounded-[6px] border border-[var(--border)] bg-[var(--ground)] p-3">
-                <div className="flex items-center justify-between gap-2 text-[12px] mb-1.5">
-                  <span className="text-[var(--text)] truncate">
-                    {migrateLabel}
-                  </span>
-                  <span className="num text-[var(--muted)]">{migratePct}%</span>
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-[var(--active)] overflow-hidden">
-                  <div
-                    className="h-full bg-[var(--accent)] transition-all duration-200"
-                    style={{ width: `${Math.max(4, migratePct)}%` }}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
+          )}
         </div>
       )}
     </section>
