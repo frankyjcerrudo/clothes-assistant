@@ -154,7 +154,7 @@ export function OutfitBuilder({ onSaved }: OutfitBuilderProps) {
 
     setIsSaving(true);
     const outfit: Outfit = {
-      id: `o-${crypto.randomUUID()}`,
+      id: crypto.randomUUID(),
       ownerId,
       createdByMemberId: createdById || ownerId,
       name: name.trim() || `${occasion} (${selectedGarments.length} prendas)`,

@@ -264,7 +264,7 @@ export default function StylistPage() {
   ) => {
     if (!targetMember) return;
     await addOutfit({
-      id: `o-${crypto.randomUUID()}`,
+      id: crypto.randomUUID(),
       ownerId: targetMember.id,
       createdByMemberId: targetMember.id,
       name: rec.title,

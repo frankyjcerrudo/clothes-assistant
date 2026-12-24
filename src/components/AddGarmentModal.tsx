@@ -308,7 +308,7 @@ export function AddGarmentModal() {
     const finalImageUrl = hasCutout && cutoutUrl ? cutoutUrl : originalUrl;
 
     const garment: Garment = {
-      id: `g-${crypto.randomUUID()}`,
+      id: crypto.randomUUID(),
       ownerId: ownerId || members[0]?.id || "member-1",
       name: name.trim() || `${CATEGORY_LABELS[category]} ${primaryColor.toLowerCase()}`,
       category,

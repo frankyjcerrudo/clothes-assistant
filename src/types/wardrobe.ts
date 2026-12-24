@@ -18,6 +18,7 @@ export interface WardrobeMember {
   tone: MemberTone;
   styleNotes: string;
   tryOnPhotoUrl?: string;
+  tryOnStoragePath?: string;
   createdAt: string;
 }
 
@@ -51,6 +52,7 @@ export interface Outfit {
   trendNote?: string;
   trendSources?: TrendSource[];
   previewImageUrl?: string;
+  previewStoragePath?: string;
   isAiGenerated: boolean;
   isFavorite: boolean;
   createdAt: string;
@@ -80,7 +82,9 @@ export interface Garment {
   brand?: string;
   notes?: string;
   imageUrl: string;
+  imageStoragePath?: string;
   originalImageUrl?: string;
+  originalStoragePath?: string;
   bgRemoved: boolean;
   isDemo?: boolean;
   isFavorite: boolean;

@@ -5,6 +5,7 @@ import { Check, RefreshCw, RotateCcw, Trash2, Upload } from "lucide-react";
 import { MEMBER_TONE_STYLES, type WardrobeMember } from "@/types/wardrobe";
 import { normalizeAndCompressImage } from "@/lib/image/process";
 import { useWardrobe } from "@/components/WardrobeProvider";
+import { CloudSyncCard } from "@/components/CloudSyncCard";
 
 const ROADMAP = [
   {
@@ -34,8 +35,8 @@ const ROADMAP = [
   {
     phase: "Fase 5",
     title: "Sincronización en la nube con Supabase para los dos",
-    status: "Pendiente",
-    done: false,
+    status: "Hecho",
+    done: true,
   },
   {
     phase: "Fase 6",
@@ -49,6 +50,7 @@ export default function SettingsPage() {
   const {
     members,
     garments,
+    storageMode,
     geminiConfigured,
     healthChecked,
     updateMember,
@@ -137,6 +139,9 @@ export default function SettingsPage() {
           las fases.
         </p>
       </div>
+
+      {/* Cloud Sync (Supabase) */}
+      <CloudSyncCard />
 
       {/* Gemini Status */}
       <section className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 flex flex-col gap-3">
@@ -321,37 +326,39 @@ export default function SettingsPage() {
       </section>
 
       {/* Local Data Management */}
-      <section className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-[16px] font-semibold text-[var(--text)]">
-            Datos locales de ejemplo
-          </h2>
-          <p className="text-[13px] text-[var(--muted)] mt-1">
-            Ahora mismo los cambios se guardan en este navegador (IndexedDB).
-          </p>
-        </div>
+      {storageMode === "local" && (
+        <section className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-[16px] font-semibold text-[var(--text)]">
+              Datos locales de ejemplo
+            </h2>
+            <p className="text-[13px] text-[var(--muted)] mt-1">
+              Ahora mismo los cambios se guardan en este navegador (IndexedDB).
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {hasDemoGarments && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {hasDemoGarments && (
+              <button
+                type="button"
+                onClick={clearDemo}
+                className="pressable hover-danger h-9 px-3.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[13px] font-medium text-[var(--negative)] flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" strokeWidth={1.6} />
+                <span>Quitar ejemplo</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={clearDemo}
-              className="pressable hover-danger h-9 px-3.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[13px] font-medium text-[var(--negative)] flex items-center justify-center gap-1.5 cursor-pointer"
+              onClick={resetDemo}
+              className="pressable hover-surface h-9 px-3.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[13px] font-medium text-[var(--text)] flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Trash2 className="w-4 h-4" strokeWidth={1.6} />
-              <span>Quitar ejemplo</span>
+              <RotateCcw className="w-4 h-4" strokeWidth={1.6} />
+              <span>Restaurar ejemplo</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={resetDemo}
-            className="pressable hover-surface h-9 px-3.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[13px] font-medium text-[var(--text)] flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <RotateCcw className="w-4 h-4" strokeWidth={1.6} />
-            <span>Restaurar ejemplo</span>
-          </button>
-        </div>
-      </section>
+          </div>
+        </section>
+      )}
 
       {/* Roadmap */}
       <section className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">

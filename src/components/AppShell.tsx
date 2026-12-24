@@ -62,8 +62,16 @@ function BrandMark() {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { members, garments, activeScope, setActiveScope, openAddModal } =
-    useWardrobe();
+  const {
+    members,
+    garments,
+    activeScope,
+    storageMode,
+    supabaseConfigured,
+    household,
+    setActiveScope,
+    openAddModal,
+  } = useWardrobe();
 
   const isOnWardrobe = pathname === "/";
 
@@ -191,11 +199,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className="mt-auto pt-4 px-2 border-t border-[var(--rule)]">
           <p className="text-[12px] font-medium text-[var(--muted)]">
-            Clothes Assistant
+            {storageMode === "cloud" && household
+              ? household.name
+              : "Clothes Assistant"}
           </p>
-          <p className="text-[11px] text-[var(--faint)] mt-0.5">
-            Modo local · Fase 4
-          </p>
+          {storageMode === "cloud" ? (
+            <p className="text-[11px] font-medium text-[var(--accent)] mt-0.5">
+              Nube · Sincronizado
+            </p>
+          ) : (
+            <Link
+              href="/settings"
+              className="block text-[11px] text-[var(--faint)] mt-0.5 underline underline-offset-2"
+            >
+              {supabaseConfigured
+                ? "Modo local · Conectar nube"
+                : "Modo local · Fase 5"}
+            </Link>
+          )}
         </div>
       </aside>
 
