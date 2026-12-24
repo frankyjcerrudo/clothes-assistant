@@ -154,16 +154,20 @@ export function CloudSyncCard() {
           className={`text-[11px] font-medium px-2 py-0.5 rounded-[4px] whitespace-nowrap ${
             storageMode === "cloud"
               ? "bg-[var(--accent-soft)] text-[var(--accent)]"
-              : supabaseConfigured
-                ? "bg-[var(--raised)] text-[var(--muted)] border border-[var(--border)]"
-                : "bg-[#fffbeb] text-[#73510d] border border-[#e5d9b8]"
+              : authUser
+                ? "bg-[#fffbeb] text-[#73510d] border border-[#e5d9b8]"
+                : supabaseConfigured
+                  ? "bg-[var(--raised)] text-[var(--muted)] border border-[var(--border)]"
+                  : "bg-[#fffbeb] text-[#73510d] border border-[#e5d9b8]"
           }`}
         >
           {storageMode === "cloud"
             ? "Sincronizado"
-            : supabaseConfigured
-              ? "Modo local (sin sesión)"
-              : "Pendiente de claves"}
+            : authUser
+              ? "Falta crear o unirse al hogar"
+              : supabaseConfigured
+                ? "Modo local (sin sesión)"
+                : "Pendiente de claves"}
         </span>
       </div>
 

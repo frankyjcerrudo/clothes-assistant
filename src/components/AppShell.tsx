@@ -68,6 +68,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     activeScope,
     storageMode,
     supabaseConfigured,
+    authUser,
     household,
     setActiveScope,
     openAddModal,
@@ -212,9 +213,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               href="/settings"
               className="block text-[11px] text-[var(--faint)] mt-0.5 underline underline-offset-2"
             >
-              {supabaseConfigured
-                ? "Modo local · Conectar nube"
-                : "Modo local · Fase 5"}
+              {authUser && !household
+                ? "Sesión iniciada · Crear hogar"
+                : supabaseConfigured
+                  ? "Modo local · Conectar nube"
+                  : "Modo local · Fase 5"}
             </Link>
           )}
         </div>
