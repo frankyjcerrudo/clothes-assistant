@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { MEMBER_TONE_STYLES } from "@/types/wardrobe";
 import { useWardrobe } from "./WardrobeProvider";
+import { AddGarmentModal } from "./AddGarmentModal";
 
 const NAV_ITEMS = [
   { href: "/", label: "Armario", icon: Shirt },
@@ -60,17 +61,13 @@ function BrandMark() {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { members, garments, activeScope, setActiveScope, notify } =
+  const { members, garments, activeScope, setActiveScope, openAddModal } =
     useWardrobe();
 
   const totalCount = garments.filter((g) => g.status !== "archived").length;
   const countFor = (memberId: string) =>
     garments.filter((g) => g.ownerId === memberId && g.status !== "archived")
       .length;
-
-  const handleAddPlaceholder = () => {
-    notify("La subida de fotos y recorte de fondo llega en la Fase 3.");
-  };
 
   return (
     <div className="min-h-[100dvh] flex flex-col lg:flex-row bg-[var(--ground)]">
@@ -89,7 +86,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Primary Action */}
         <button
           type="button"
-          onClick={handleAddPlaceholder}
+          onClick={openAddModal}
           className="pressable hover-primary w-full h-9 px-3 mb-6 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer"
         >
           <Plus className="w-4 h-4" strokeWidth={1.75} />
@@ -183,7 +180,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             Clothes Assistant
           </p>
           <p className="text-[11px] text-[var(--faint)] mt-0.5">
-            Modo local · Fase 2
+            Modo local · Fase 3
           </p>
         </div>
       </aside>
@@ -271,6 +268,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </div>
       </nav>
+
+      <AddGarmentModal />
     </div>
   );
 }

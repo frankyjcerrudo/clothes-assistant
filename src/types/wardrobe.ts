@@ -35,7 +35,9 @@ export interface Garment {
   brand?: string;
   notes?: string;
   imageUrl: string;
+  originalImageUrl?: string;
   bgRemoved: boolean;
+  isDemo?: boolean;
   isFavorite: boolean;
   status: GarmentStatus;
   createdAt: string;

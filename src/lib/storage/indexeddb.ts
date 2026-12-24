@@ -122,6 +122,29 @@ export async function deleteGarmentById(id: string): Promise<void> {
   await deleteFromStore(db, GARMENTS_STORE, id);
 }
 
+export async function clearDemoGarments(): Promise<Garment[]> {
+  const db = await openDatabase();
+  const existing = await getAllFromStore<Garment>(db, GARMENTS_STORE);
+  const toDelete = existing.filter(
+    (g) => g.isDemo === true || g.id.startsWith("g-m1-") || g.id.startsWith("g-m2-")
+  );
+  if (toDelete.length > 0) {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(GARMENTS_STORE, "readwrite");
+      const store = tx.objectStore(GARMENTS_STORE);
+      for (const item of toDelete) {
+        store.delete(item.id);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+  const remaining = existing.filter(
+    (g) => !(g.isDemo === true || g.id.startsWith("g-m1-") || g.id.startsWith("g-m2-"))
+  );
+  return remaining.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
 export async function resetToDemoData(): Promise<{
   members: WardrobeMember[];
   garments: Garment[];

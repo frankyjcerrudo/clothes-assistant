@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Heart, Trash2, X } from "lucide-react";
+import { Check, Heart, Scissors, Trash2, X } from "lucide-react";
+import { dataUrlToBlob, removeGarmentBackground } from "@/lib/image/process";
 import {
   CATEGORY_LABELS,
   CATEGORY_ORDER,
@@ -35,6 +36,10 @@ export function GarmentDetailDialog({
   const [draft, setDraft] = useState<Garment | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [isCutting, setIsCutting] = useState(false);
+  const [cutPct, setCutPct] = useState(0);
+  const [cutError, setCutError] = useState<string | null>(null);
+  const [showOriginal, setShowOriginal] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -44,6 +49,10 @@ export function GarmentDetailDialog({
       setDraft(garment);
       setConfirmDelete(false);
       setSavedNotice(false);
+      setIsCutting(false);
+      setCutPct(0);
+      setCutError(null);
+      setShowOriginal(false);
       if (!dialog.open) {
         dialog.showModal();
       }
@@ -86,6 +95,44 @@ export function GarmentDetailDialog({
     await onDelete(draft.id);
     onClose();
   };
+
+  const handleCutoutExisting = async () => {
+    if (!draft || isCutting) return;
+    const sourceUrl = draft.originalImageUrl || draft.imageUrl;
+    if (sourceUrl.startsWith("data:image/svg+xml")) return;
+
+    setIsCutting(true);
+    setCutPct(5);
+    setCutError(null);
+    try {
+      const blob = await dataUrlToBlob(sourceUrl);
+      const cutout = await removeGarmentBackground(blob, (pct) => {
+        setCutPct(pct);
+      });
+      const updated: Garment = {
+        ...draft,
+        imageUrl: cutout,
+        originalImageUrl: sourceUrl,
+        bgRemoved: true,
+      };
+      setDraft(updated);
+      setShowOriginal(false);
+      await onSave(updated);
+    } catch {
+      setCutError("No se pudo recortar el fondo. Inténtalo de nuevo.");
+    } finally {
+      setIsCutting(false);
+    }
+  };
+
+  const isRealPhoto = Boolean(
+    draft && !draft.imageUrl.startsWith("data:image/svg+xml")
+  );
+  const hasBothVersions = Boolean(draft?.originalImageUrl && draft?.bgRemoved);
+  const displayedImageUrl =
+    draft && showOriginal && draft.originalImageUrl
+      ? draft.originalImageUrl
+      : draft?.imageUrl ?? "";
 
   const owner = draft
     ? members.find((m) => m.id === draft.ownerId)
@@ -164,7 +211,7 @@ export function GarmentDetailDialog({
             <div className="bg-[var(--raised)] p-6 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-[var(--border)]">
               <div className="w-full max-w-[220px] aspect-[4/5] flex items-center justify-center">
                 <img
-                  src={draft.imageUrl}
+                  src={displayedImageUrl}
                   alt={draft.name}
                   className="w-full h-full object-contain"
                 />
@@ -180,6 +227,53 @@ export function GarmentDetailDialog({
                 <span aria-hidden="true">·</span>
                 <span>{draft.material}</span>
               </div>
+
+              {hasBothVersions && (
+                <div className="mt-3 grid grid-cols-2 gap-1 p-0.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] w-full max-w-[200px]">
+                  <button
+                    type="button"
+                    onClick={() => setShowOriginal(false)}
+                    className={`pressable h-7 rounded-[4px] text-[12px] font-medium cursor-pointer ${
+                      !showOriginal
+                        ? "bg-[var(--primary)] text-[var(--primary-ink)]"
+                        : "text-[var(--muted)]"
+                    }`}
+                  >
+                    Sin fondo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowOriginal(true)}
+                    className={`pressable h-7 rounded-[4px] text-[12px] font-medium cursor-pointer ${
+                      showOriginal
+                        ? "bg-[var(--primary)] text-[var(--primary-ink)]"
+                        : "text-[var(--muted)]"
+                    }`}
+                  >
+                    Original
+                  </button>
+                </div>
+              )}
+
+              {isRealPhoto && !draft.bgRemoved && (
+                <button
+                  type="button"
+                  onClick={handleCutoutExisting}
+                  disabled={isCutting}
+                  className="pressable hover-surface mt-3 h-8 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Scissors className="w-3.5 h-3.5" strokeWidth={1.6} />
+                  <span className="num">
+                    {isCutting ? `Recortando ${cutPct}%` : "Recortar fondo"}
+                  </span>
+                </button>
+              )}
+
+              {cutError && (
+                <p className="mt-2 text-[12px] text-[var(--negative)] text-center">
+                  {cutError}
+                </p>
+              )}
             </div>
 
             {/* Editable Fields */}

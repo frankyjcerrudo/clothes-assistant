@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Check, RotateCcw } from "lucide-react";
+import { Check, RotateCcw, Trash2 } from "lucide-react";
 import { MEMBER_TONE_STYLES, type WardrobeMember } from "@/types/wardrobe";
 import { useWardrobe } from "@/components/WardrobeProvider";
 
@@ -15,14 +15,14 @@ const ROADMAP = [
   {
     phase: "Fase 2",
     title: "Interfaz base, dos armarios y catálogo de ejemplo",
-    status: "En curso",
+    status: "Hecho",
     done: true,
   },
   {
     phase: "Fase 3",
     title: "Subida de fotos y recorte automático de fondo",
-    status: "Pendiente",
-    done: false,
+    status: "Hecho",
+    done: true,
   },
   {
     phase: "Fase 4",
@@ -45,9 +45,13 @@ const ROADMAP = [
 ] as const;
 
 export default function SettingsPage() {
-  const { members, updateMember, resetDemo } = useWardrobe();
+  const { members, garments, updateMember, clearDemo, resetDemo } = useWardrobe();
   const [drafts, setDrafts] = useState<WardrobeMember[]>(members);
   const [savedId, setSavedId] = useState<string | null>(null);
+
+  const hasDemoGarments = garments.some(
+    (g) => g.isDemo === true || g.id.startsWith("g-m1-") || g.id.startsWith("g-m2-")
+  );
 
   useEffect(() => {
     setDrafts(members);
@@ -190,14 +194,26 @@ export default function SettingsPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={resetDemo}
-          className="pressable hover-surface h-9 px-3.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[13px] font-medium text-[var(--text)] flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-        >
-          <RotateCcw className="w-4 h-4" strokeWidth={1.6} />
-          <span>Restaurar ejemplo</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {hasDemoGarments && (
+            <button
+              type="button"
+              onClick={clearDemo}
+              className="pressable hover-danger h-9 px-3.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[13px] font-medium text-[var(--negative)] flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" strokeWidth={1.6} />
+              <span>Quitar ejemplo</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={resetDemo}
+            className="pressable hover-surface h-9 px-3.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[13px] font-medium text-[var(--text)] flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4" strokeWidth={1.6} />
+            <span>Restaurar ejemplo</span>
+          </button>
+        </div>
       </section>
 
       {/* Roadmap */}

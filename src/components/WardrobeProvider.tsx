@@ -11,6 +11,7 @@ import React, {
 import type { Garment, WardrobeMember } from "@/types/wardrobe";
 import { DEMO_GARMENTS, DEMO_MEMBERS } from "@/lib/storage/demo-data";
 import {
+  clearDemoGarments,
   deleteGarmentById,
   loadWardrobeState,
   resetToDemoData,
@@ -28,11 +29,16 @@ interface WardrobeContextValue {
   garments: Garment[];
   activeScope: "all" | string;
   isLoading: boolean;
+  isAddModalOpen: boolean;
   setActiveScope: (scope: "all" | string) => void;
+  openAddModal: () => void;
+  closeAddModal: () => void;
+  addGarment: (garment: Garment) => Promise<void>;
   toggleFavorite: (garmentId: string) => Promise<void>;
   updateGarment: (garment: Garment) => Promise<void>;
   deleteGarment: (garmentId: string) => Promise<void>;
   updateMember: (member: WardrobeMember) => Promise<void>;
+  clearDemo: () => Promise<void>;
   resetDemo: () => Promise<void>;
   notify: (text: string) => void;
 }
@@ -44,6 +50,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
   const [garments, setGarments] = useState<Garment[]>(DEMO_GARMENTS);
   const [activeScope, setActiveScope] = useState<"all" | string>("all");
   const [isLoading, setIsLoading] = useState(true);
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -82,6 +89,27 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
       }
     };
   }, []);
+
+  const openAddModal = useCallback(() => setIsAddModalOpen(true), []);
+  const closeAddModal = useCallback(() => setIsAddModalOpen(false), []);
+
+  const addGarment = useCallback(
+    async (garment: Garment) => {
+      setGarments((prev) => [garment, ...prev]);
+      try {
+        await saveGarment(garment);
+        const owner = members.find((m) => m.id === garment.ownerId);
+        notify(
+          owner
+            ? `Prenda añadida al armario de ${owner.name}`
+            : "Prenda añadida al armario"
+        );
+      } catch {
+        notify("No se pudo guardar la prenda en el navegador.");
+      }
+    },
+    [members, notify]
+  );
 
   const updateGarment = useCallback(
     async (updated: Garment) => {
@@ -137,6 +165,16 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
     [notify]
   );
 
+  const clearDemo = useCallback(async () => {
+    try {
+      const remaining = await clearDemoGarments();
+      setGarments(remaining);
+      notify("Prendas de ejemplo eliminadas.");
+    } catch {
+      notify("No se pudieron quitar las prendas de ejemplo.");
+    }
+  }, [notify]);
+
   const resetDemo = useCallback(async () => {
     try {
       const state = await resetToDemoData();
@@ -156,11 +194,16 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         garments,
         activeScope,
         isLoading,
+        isAddModalOpen,
         setActiveScope,
+        openAddModal,
+        closeAddModal,
+        addGarment,
         toggleFavorite,
         updateGarment,
         deleteGarment,
         updateMember,
+        clearDemo,
         resetDemo,
         notify,
       }}

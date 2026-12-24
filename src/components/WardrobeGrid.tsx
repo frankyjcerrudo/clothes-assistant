@@ -23,7 +23,7 @@ export function WardrobeGrid() {
     toggleFavorite,
     updateGarment,
     deleteGarment,
-    notify,
+    openAddModal,
   } = useWardrobe();
 
   const [query, setQuery] = useState("");
@@ -118,9 +118,7 @@ export function WardrobeGrid() {
 
         <button
           type="button"
-          onClick={() =>
-            notify("La subida de fotos y recorte de fondo llega en la Fase 3.")
-          }
+          onClick={openAddModal}
           className="lg:hidden pressable hover-primary h-9 px-3.5 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[13px] font-medium flex items-center gap-1.5 cursor-pointer shrink-0"
         >
           <Plus className="w-4 h-4" strokeWidth={1.75} />
@@ -244,12 +242,25 @@ export function WardrobeGrid() {
       ) : filtered.length === 0 ? (
         <div className="rounded-[8px] border border-dashed border-[var(--control)] bg-[var(--surface)] px-6 py-12 text-center">
           <p className="text-[15px] font-medium text-[var(--text)]">
-            No hay prendas que coincidan con este filtro
+            {scopedGarments.length === 0
+              ? "Todavía no hay prendas en este armario"
+              : "No hay prendas que coincidan con este filtro"}
           </p>
           <p className="text-[13px] text-[var(--muted)] mt-1">
-            Prueba otra búsqueda o limpia los filtros activos.
+            {scopedGarments.length === 0
+              ? "Sube la primera foto para empezar a catalogar vuestra ropa."
+              : "Prueba otra búsqueda o limpia los filtros activos."}
           </p>
-          {hasFilters && (
+          {scopedGarments.length === 0 ? (
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="pressable hover-primary mt-4 h-9 px-4 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" strokeWidth={1.75} />
+              <span>Añadir primera prenda</span>
+            </button>
+          ) : hasFilters ? (
             <button
               type="button"
               onClick={clearFilters}
@@ -257,7 +268,7 @@ export function WardrobeGrid() {
             >
               Limpiar filtros
             </button>
-          )}
+          ) : null}
         </div>
       ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
