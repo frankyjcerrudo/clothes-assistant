@@ -31,6 +31,7 @@ export default function StylistPage() {
     members,
     garments,
     activeScope,
+    currentMemberId,
     geminiConfigured,
     authUser,
     healthChecked,
@@ -41,7 +42,7 @@ export default function StylistPage() {
   const defaultMemberId =
     activeScope !== "all" && members.some((m) => m.id === activeScope)
       ? activeScope
-      : members[0]?.id ?? "";
+      : currentMemberId || members[0]?.id || "";
 
   const [targetMemberId, setTargetMemberId] = useState(defaultMemberId);
 

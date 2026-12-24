@@ -623,6 +623,60 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (action === "studio-photo") {
+      const imageDataUrl =
+        typeof body.imageDataUrl === "string" ? body.imageDataUrl : "";
+      if (!imageDataUrl) {
+        return jsonResponse({ error: "Falta la imagen de la prenda." }, 400);
+      }
+      const garmentHint =
+        typeof body.garmentHint === "string" && body.garmentHint.trim()
+          ? body.garmentHint.trim()
+          : "";
+
+      const { mimeType, data } = parseDataUrl(imageDataUrl);
+      const studioPrompt = [
+        "Transforma únicamente la prenda de ropa principal de esta fotografía en una fotografía profesional de catálogo de moda e-commerce (estilo editorial minimalista COS / Massimo Dutti / Zara) en formato vertical 3:4.",
+        garmentHint ? `La prenda es: ${garmentHint}.` : null,
+        "Composición: plano frontal limpio y perfectamente centrado (efecto ghost mannequin invisible o flat-lay simétrico de estudio), ocupando alrededor del 75-82% del encuadre con margen equilibrado alrededor.",
+        "Limpieza y planchado profesional: elimina por completo el fondo original, perchas, manos, personas, suelos, camas, muebles, sombras duras y cualquier otro objeto ajeno. Plancha visualmente la prenda quitando arrugas accidentales, pliegues feos, pelusas, manchas de luz o etiquetas colgantes.",
+        "Iluminación: luz de estudio difusa, suave y uniforme que realce la textura real del tejido.",
+        "Fidelidad absoluta: conserva exactamente el color real, estampado, botones, cremalleras, bolsillos, escote, costuras, proporciones y corte de la prenda original. No inventes ni cambies detalles del diseño.",
+        "Fondo: superficie completamente lisa y uniforme en tono alabastro cálido muy claro (#F1EFEA), sin texto, sin logotipos añadidos y sin marcas de agua.",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      const interaction = await callGeminiInteractions(geminiApiKey, {
+        model: GEMINI_IMAGE_MODEL,
+        input: [
+          { type: "image", data, mime_type: mimeType },
+          { type: "text", text: studioPrompt },
+        ],
+        response_modalities: ["image"],
+        response_format: {
+          type: "image",
+          aspect_ratio: "3:4",
+          image_size: "1K",
+        },
+      });
+
+      const image = extractOutputImage(interaction);
+      if (!image) {
+        return jsonResponse(
+          {
+            error:
+              "El modelo no devolvió una imagen de catálogo. Inténtalo de nuevo.",
+          },
+          502
+        );
+      }
+
+      return jsonResponse({
+        imageDataUrl: `data:${image.mimeType};base64,${image.data}`,
+      });
+    }
+
     if (action === "try-on") {
       const mode = body.mode === "tryon" ? "tryon" : "flatlay";
       const memberName =

@@ -14,6 +14,7 @@ export type MemberTone = "sage" | "clay";
 
 export interface WardrobeMember {
   id: string;
+  userId?: string;
   name: string;
   tone: MemberTone;
   styleNotes: string;
@@ -86,6 +87,7 @@ export interface Garment {
   originalImageUrl?: string;
   originalStoragePath?: string;
   bgRemoved: boolean;
+  studioEnhanced?: boolean;
   isDemo?: boolean;
   isFavorite: boolean;
   status: GarmentStatus;

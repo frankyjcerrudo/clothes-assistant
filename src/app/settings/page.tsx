@@ -51,9 +51,11 @@ export default function SettingsPage() {
     members,
     garments,
     storageMode,
+    authUser,
     geminiConfigured,
     healthChecked,
     updateMember,
+    claimMember,
     clearDemo,
     resetDemo,
     refreshHealth,
@@ -202,16 +204,34 @@ export default function SettingsPage() {
                 key={member.id}
                 className="rounded-[8px] border border-[var(--border)] bg-[var(--ground)] p-4 flex flex-col gap-3.5"
               >
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className="w-7 h-7 rounded-full text-[12px] font-semibold flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: tone.bg, color: tone.ink }}
-                  >
-                    {initial}
-                  </span>
-                  <span className="text-[14px] font-semibold text-[var(--text)]">
-                    {member.name || "Perfil"}
-                  </span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className="w-7 h-7 rounded-full text-[12px] font-semibold flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: tone.bg, color: tone.ink }}
+                    >
+                      {initial}
+                    </span>
+                    <span className="text-[14px] font-semibold text-[var(--text)] truncate">
+                      {member.name || "Perfil"}
+                    </span>
+                  </div>
+
+                  {storageMode === "cloud" && authUser && (
+                    member.userId === authUser.id ? (
+                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-[4px] bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
+                        Tu cuenta
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void claimMember(member.id)}
+                        className="pressable text-[11px] font-medium text-[var(--accent)] underline underline-offset-2 shrink-0 cursor-pointer"
+                      >
+                        Asociar a mi cuenta
+                      </button>
+                    )
+                  )}
                 </div>
 
                 <div>

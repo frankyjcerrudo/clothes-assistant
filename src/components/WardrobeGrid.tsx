@@ -285,13 +285,19 @@ export function WardrobeGrid() {
                     type="button"
                     onClick={() => setSelectedId(garment.id)}
                     aria-label={`Ver ${garment.name}`}
-                    className="w-full h-full p-5 flex items-center justify-center cursor-pointer"
+                    className={`w-full h-full flex items-center justify-center cursor-pointer overflow-hidden ${
+                      garment.studioEnhanced ? "p-0" : "p-5"
+                    }`}
                   >
                     <img
                       src={garment.imageUrl}
                       alt={garment.name}
                       loading="lazy"
-                      className="w-full h-full object-contain"
+                      className={
+                        garment.studioEnhanced
+                          ? "w-full h-full object-cover"
+                          : "w-full h-full object-contain"
+                      }
                     />
                   </button>
 

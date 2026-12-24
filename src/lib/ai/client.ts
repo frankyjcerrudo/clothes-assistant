@@ -152,3 +152,14 @@ export async function generateOutfitVisualWithAi(
     ...payload,
   });
 }
+
+export async function generateStudioGarmentPhoto(
+  imageDataUrl: string,
+  garmentHint?: string
+): Promise<AiCallResult<{ imageDataUrl: string }>> {
+  return invokeClothesAi<{ imageDataUrl: string }>({
+    action: "studio-photo",
+    imageDataUrl,
+    garmentHint,
+  });
+}

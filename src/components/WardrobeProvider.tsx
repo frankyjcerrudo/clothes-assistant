@@ -27,6 +27,7 @@ import {
 } from "@/lib/supabase/client";
 import { checkAiHealth } from "@/lib/ai/client";
 import {
+  claimCloudMember,
   createCloudHousehold,
   deleteCloudGarment,
   deleteCloudOutfit,
@@ -63,9 +64,11 @@ interface WardrobeContextValue {
   storageMode: "local" | "cloud";
   authLoading: boolean;
   authUser: AuthUserSummary | null;
+  currentMemberId: string | null;
   household: CloudHousehold | null;
   localPendingCount: number;
   setActiveScope: (scope: "all" | string) => void;
+  claimMember: (memberId: string) => Promise<void>;
   openAddModal: () => void;
   closeAddModal: () => void;
   addGarment: (garment: Garment) => Promise<void>;
@@ -144,9 +147,20 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const realtimeRefreshTimerRef = useRef<number | null>(null);
+  const scopeInitializedForUserRef = useRef<string | null>(null);
+  const activeUserIdRef = useRef<string | null>(null);
+  const householdIdRef = useRef<string | null>(null);
 
   const storageMode: "local" | "cloud" =
     supabaseConfigured && authUser && household ? "cloud" : "local";
+
+  const currentMemberId = useMemo(() => {
+    if (authUser) {
+      const linked = members.find((m) => m.userId === authUser.id);
+      if (linked) return linked.id;
+    }
+    return members[0]?.id ?? null;
+  }, [authUser, members]);
 
   const localPendingCount = useMemo(
     () => localCache.garments.filter(isRealLocalGarment).length,
@@ -201,7 +215,10 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
   const loadCloudSession = useCallback(
     async (user: AuthUserSummary | null) => {
       setAuthUser(user);
+      activeUserIdRef.current = user?.id ?? null;
       if (!user) {
+        householdIdRef.current = null;
+        scopeInitializedForUserRef.current = null;
         setHousehold(null);
         if (isSupabaseConfigured()) {
           setMembers([]);
@@ -222,16 +239,25 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
       try {
         const hh = await fetchCurrentHousehold();
         setHousehold(hh);
+        householdIdRef.current = hh?.id ?? null;
         if (hh) {
           const cloudState = await loadCloudWardrobe(hh.id);
           setMembers(cloudState.members);
           setGarments(cloudState.garments);
           setOutfits(cloudState.outfits);
-          setActiveScope((prev) =>
-            prev === "all" || cloudState.members.some((m) => m.id === prev)
-              ? prev
-              : "all"
-          );
+          const ownMember =
+            cloudState.members.find((m) => m.userId === user.id) ??
+            cloudState.members[0];
+          if (scopeInitializedForUserRef.current !== user.id) {
+            scopeInitializedForUserRef.current = user.id;
+            setActiveScope(ownMember?.id ?? "all");
+          } else {
+            setActiveScope((prev) =>
+              prev === "all" || cloudState.members.some((m) => m.id === prev)
+                ? prev
+                : ownMember?.id ?? "all"
+            );
+          }
         } else {
           const local = await loadLocal();
           setMembers(local.members);
@@ -320,6 +346,16 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         const user = session?.user
           ? { id: session.user.id, email: session.user.email ?? "" }
           : null;
+        // Avoid reloading state (and resetting open camera/upload modals) when
+        // mobile browsers resume from the camera app and re-emit SIGNED_IN.
+        if (
+          event === "SIGNED_IN" &&
+          user &&
+          user.id === activeUserIdRef.current &&
+          householdIdRef.current
+        ) {
+          return;
+        }
         void loadCloudSession(user);
       }
     });
@@ -806,16 +842,55 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [notify]);
 
+  const claimMember = useCallback(
+    async (memberId: string) => {
+      if (storageMode !== "cloud" || !authUser) return;
+      try {
+        await claimCloudMember(memberId);
+        setMembers((prev) =>
+          prev.map((m) => ({
+            ...m,
+            userId:
+              m.id === memberId
+                ? authUser.id
+                : m.userId === authUser.id
+                  ? undefined
+                  : m.userId,
+          }))
+        );
+        setActiveScope(memberId);
+        const target = members.find((m) => m.id === memberId);
+        notify(
+          target
+            ? `Tu cuenta ahora abrirá el armario de ${target.name} por defecto.`
+            : "Perfil asociado a tu cuenta."
+        );
+      } catch (err) {
+        notify(
+          err instanceof Error ? err.message : "No se pudo asociar el perfil."
+        );
+      }
+    },
+    [authUser, members, notify, storageMode]
+  );
+
   const createHousehold = useCallback(
     async (name: string, member1Name: string, member2Name: string) => {
       try {
         const hh = await createCloudHousehold(name, member1Name, member2Name);
         setHousehold(hh);
+        householdIdRef.current = hh.id;
         const cloudState = await loadCloudWardrobe(hh.id);
         setMembers(cloudState.members);
         setGarments(cloudState.garments);
         setOutfits(cloudState.outfits);
-        setActiveScope("all");
+        const ownMember =
+          cloudState.members.find((m) => m.userId === activeUserIdRef.current) ??
+          cloudState.members[0];
+        if (activeUserIdRef.current) {
+          scopeInitializedForUserRef.current = activeUserIdRef.current;
+        }
+        setActiveScope(ownMember?.id ?? "all");
         notify(`Hogar creado: ${hh.name}`);
         return {};
       } catch (err) {
@@ -833,11 +908,18 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
       try {
         const hh = await joinCloudHousehold(code);
         setHousehold(hh);
+        householdIdRef.current = hh.id;
         const cloudState = await loadCloudWardrobe(hh.id);
         setMembers(cloudState.members);
         setGarments(cloudState.garments);
         setOutfits(cloudState.outfits);
-        setActiveScope("all");
+        const ownMember =
+          cloudState.members.find((m) => m.userId === activeUserIdRef.current) ??
+          cloudState.members[0];
+        if (activeUserIdRef.current) {
+          scopeInitializedForUserRef.current = activeUserIdRef.current;
+        }
+        setActiveScope(ownMember?.id ?? "all");
         notify(`Te has unido a ${hh.name}`);
         return {};
       } catch (err) {
@@ -912,9 +994,11 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         storageMode,
         authLoading,
         authUser,
+        currentMemberId,
         household,
         localPendingCount,
         setActiveScope,
+        claimMember,
         openAddModal,
         closeAddModal,
         addGarment,

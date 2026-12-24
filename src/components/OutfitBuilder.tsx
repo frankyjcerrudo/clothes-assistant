@@ -23,6 +23,7 @@ export function OutfitBuilder({ onSaved }: OutfitBuilderProps) {
     members,
     garments,
     activeScope,
+    currentMemberId,
     geminiConfigured,
     addOutfit,
     notify,
@@ -31,10 +32,12 @@ export function OutfitBuilder({ onSaved }: OutfitBuilderProps) {
   const defaultOwner =
     activeScope !== "all" && members.some((m) => m.id === activeScope)
       ? activeScope
-      : members[0]?.id ?? "";
+      : currentMemberId || members[0]?.id || "";
 
   const [ownerId, setOwnerId] = useState(defaultOwner);
-  const [createdById, setCreatedById] = useState(defaultOwner);
+  const [createdById, setCreatedById] = useState(
+    currentMemberId || defaultOwner
+  );
   const [name, setName] = useState("");
   const [occasion, setOccasion] = useState<string>(OCCASION_OPTIONS[0]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);

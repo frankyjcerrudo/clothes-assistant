@@ -26,15 +26,30 @@ import {
   rasterizeToPngDataUrl,
   removeGarmentBackground,
 } from "@/lib/image/process";
-import { analyzeGarmentWithAi } from "@/lib/ai/client";
+import {
+  analyzeGarmentWithAi,
+  generateStudioGarmentPhoto,
+} from "@/lib/ai/client";
 import { useWardrobe } from "./WardrobeProvider";
+
+type PhotoMode = "studio" | "cutout" | "original";
+
+function isAcceptedImageFile(file: File): boolean {
+  if (file.type.startsWith("image/")) return true;
+  if (!file.type) {
+    return /\.(jpe?g|png|webp|heic|heif|avif|gif)$/i.test(file.name);
+  }
+  return false;
+}
 
 export function AddGarmentModal() {
   const {
     members,
     activeScope,
+    currentMemberId,
     isAddModalOpen,
     geminiConfigured,
+    authUser,
     closeAddModal,
     addGarment,
   } = useWardrobe();
@@ -44,17 +59,22 @@ export function AddGarmentModal() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const originalBlobRef = useRef<Blob | null>(null);
   const runIdRef = useRef(0);
+  const wasOpenRef = useRef(false);
 
   const [isDragging, setIsDragging] = useState(false);
   const [originalUrl, setOriginalUrl] = useState<string | null>(null);
+  const [studioUrl, setStudioUrl] = useState<string | null>(null);
   const [cutoutUrl, setCutoutUrl] = useState<string | null>(null);
-  const [useCutout, setUseCutout] = useState(true);
-  const [autoCutout, setAutoCutout] = useState(true);
+  const [photoMode, setPhotoMode] = useState<PhotoMode>("original");
 
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [progressPct, setProgressPct] = useState(0);
-  const [progressLabel, setProgressLabel] = useState("");
-  const [cutoutError, setCutoutError] = useState<string | null>(null);
+  const [autoStudio, setAutoStudio] = useState(true);
+  const [isStudioLoading, setIsStudioLoading] = useState(false);
+  const [studioError, setStudioError] = useState<string | null>(null);
+
+  const [isCutting, setIsCutting] = useState(false);
+  const [cutProgressPct, setCutProgressPct] = useState(0);
+  const [cutProgressLabel, setCutProgressLabel] = useState("");
+  const [photoError, setPhotoError] = useState<string | null>(null);
 
   const [autoAnalyze, setAutoAnalyze] = useState(true);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -76,53 +96,63 @@ export function AddGarmentModal() {
   const [notes, setNotes] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
-  const resetForm = useCallback(() => {
-    runIdRef.current += 1;
-    originalBlobRef.current = null;
-    setIsDragging(false);
-    setOriginalUrl(null);
-    setCutoutUrl(null);
-    setUseCutout(true);
-    setIsProcessing(false);
-    setProgressPct(0);
-    setProgressLabel("");
-    setCutoutError(null);
-    setIsAnalyzing(false);
-    setAiDone(false);
-    setAiError(null);
-    setAiMissingKey(false);
-    setName("");
-    setCategory("tops");
-    setSubcategory("");
-    setPrimaryColor("Gris");
-    setPrimaryColorHex("#8A857C");
-    setSeasons(["spring", "autumn"]);
-    setStyles([]);
-    setFormality(3);
-    setMaterial("");
-    setBrand("");
-    setNotes("");
-    setIsSaving(false);
-    const preferredOwner =
-      activeScope !== "all" && members.some((m) => m.id === activeScope)
-        ? activeScope
-        : members[0]?.id ?? "";
-    setOwnerId(preferredOwner);
-  }, [activeScope, members]);
+  const canUseAi = geminiConfigured && Boolean(authUser);
 
+  // Only reset when transitioning from closed -> open, so resuming from a
+  // mobile camera app (which can trigger background auth/member refreshes)
+  // never wipes the photo the user just took.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
-    if (isAddModalOpen) {
-      resetForm();
+    if (isAddModalOpen && !wasOpenRef.current) {
+      wasOpenRef.current = true;
+      runIdRef.current += 1;
+      originalBlobRef.current = null;
+      setIsDragging(false);
+      setOriginalUrl(null);
+      setStudioUrl(null);
+      setCutoutUrl(null);
+      setPhotoMode("original");
+      setIsStudioLoading(false);
+      setStudioError(null);
+      setIsCutting(false);
+      setCutProgressPct(0);
+      setCutProgressLabel("");
+      setPhotoError(null);
+      setIsAnalyzing(false);
+      setAiDone(false);
+      setAiError(null);
+      setAiMissingKey(false);
+      setName("");
+      setCategory("tops");
+      setSubcategory("");
+      setPrimaryColor("Gris");
+      setPrimaryColorHex("#8A857C");
+      setSeasons(["spring", "autumn"]);
+      setStyles([]);
+      setFormality(3);
+      setMaterial("");
+      setBrand("");
+      setNotes("");
+      setIsSaving(false);
+
+      const preferredOwner =
+        activeScope !== "all" && members.some((m) => m.id === activeScope)
+          ? activeScope
+          : currentMemberId || members[0]?.id || "";
+      setOwnerId(preferredOwner);
+
       if (!dialog.open) {
         dialog.showModal();
       }
-    } else if (dialog.open) {
-      dialog.close();
+    } else if (!isAddModalOpen && wasOpenRef.current) {
+      wasOpenRef.current = false;
+      if (dialog.open) {
+        dialog.close();
+      }
     }
-  }, [isAddModalOpen, resetForm]);
+  }, [isAddModalOpen, activeScope, currentMemberId, members]);
 
   const runGeminiAnalysis = useCallback(
     async (sourceUrl: string, currentRun: number) => {
@@ -170,21 +200,56 @@ export function AddGarmentModal() {
     []
   );
 
-  const runBackgroundRemoval = useCallback(async (blob: Blob, currentRun: number) => {
-    setIsProcessing(true);
-    setCutoutError(null);
-    setProgressPct(4);
-    setProgressLabel("Preparando imagen...");
+  const runStudioEnhancement = useCallback(
+    async (sourceUrl: string, currentRun: number, hint?: string) => {
+      setIsStudioLoading(true);
+      setStudioError(null);
+
+      try {
+        const pngDataUrl = await rasterizeToPngDataUrl(sourceUrl, 1024);
+        const res = await generateStudioGarmentPhoto(pngDataUrl, hint);
+
+        if (runIdRef.current !== currentRun) return;
+
+        if (!res.data?.imageDataUrl) {
+          setStudioError(
+            res.error ||
+              "No se pudo generar la foto de catálogo. Puedes guardar la original o reintentarlo."
+          );
+          return;
+        }
+
+        setStudioUrl(res.data.imageDataUrl);
+        setPhotoMode("studio");
+      } catch {
+        if (runIdRef.current !== currentRun) return;
+        setStudioError(
+          "No se pudo conectar con la IA para crear la foto de catálogo."
+        );
+      } finally {
+        if (runIdRef.current === currentRun) {
+          setIsStudioLoading(false);
+        }
+      }
+    },
+    []
+  );
+
+  const runLocalCutout = useCallback(async (blob: Blob, currentRun: number) => {
+    setIsCutting(true);
+    setPhotoError(null);
+    setCutProgressPct(4);
+    setCutProgressLabel("Preparando imagen...");
 
     try {
       const resultDataUrl = await removeGarmentBackground(blob, (pct, label) => {
         if (runIdRef.current !== currentRun) return;
-        setProgressPct(pct);
-        setProgressLabel(label);
+        setCutProgressPct(pct);
+        setCutProgressLabel(label);
       });
       if (runIdRef.current !== currentRun) return;
       setCutoutUrl(resultDataUrl);
-      setUseCutout(true);
+      setPhotoMode("cutout");
 
       const detected = await extractDominantColor(resultDataUrl);
       if (runIdRef.current !== currentRun) return;
@@ -192,28 +257,31 @@ export function AddGarmentModal() {
       setPrimaryColorHex(detected.hex);
     } catch {
       if (runIdRef.current !== currentRun) return;
-      setCutoutError(
-        "No se pudo recortar el fondo automáticamente. Puedes guardar la foto original o reintentarlo."
+      setPhotoError(
+        "No se pudo recortar el fondo localmente. Puedes usar la foto de catálogo IA o la original."
       );
-      setUseCutout(false);
     } finally {
       if (runIdRef.current === currentRun) {
-        setIsProcessing(false);
+        setIsCutting(false);
       }
     }
   }, []);
 
   const handleFile = useCallback(
     async (file: File) => {
-      if (!file.type.startsWith("image/")) {
-        setCutoutError("Selecciona un archivo de imagen válido (JPG, PNG o WebP).");
+      if (!isAcceptedImageFile(file)) {
+        setPhotoError(
+          "Selecciona un archivo de imagen válido (JPG, PNG, WebP o HEIC)."
+        );
         return;
       }
 
       const currentRun = ++runIdRef.current;
-      setCutoutError(null);
+      setPhotoError(null);
+      setStudioError(null);
+      setStudioUrl(null);
       setCutoutUrl(null);
-      setUseCutout(false);
+      setPhotoMode("original");
 
       try {
         const processed = await normalizeAndCompressImage(file, 1280);
@@ -222,7 +290,6 @@ export function AddGarmentModal() {
         originalBlobRef.current = processed.blob;
         setOriginalUrl(processed.dataUrl);
 
-        // Suggest base garment name from filename if user hasn't typed one
         if (!name.trim()) {
           const cleanName = file.name
             .replace(/\.[^.]+$/, "")
@@ -242,19 +309,21 @@ export function AddGarmentModal() {
         setPrimaryColorHex(initialColor.hex);
 
         const tasks: Promise<void>[] = [];
-        if (autoCutout) {
-          tasks.push(runBackgroundRemoval(processed.blob, currentRun));
+        if (autoStudio && canUseAi) {
+          tasks.push(runStudioEnhancement(processed.dataUrl, currentRun));
         }
-        if (autoAnalyze && geminiConfigured) {
+        if (autoAnalyze && canUseAi) {
           tasks.push(runGeminiAnalysis(processed.dataUrl, currentRun));
         }
         await Promise.all(tasks);
       } catch {
         if (runIdRef.current !== currentRun) return;
-        setCutoutError("No se pudo procesar esa imagen. Prueba con otra foto.");
+        setPhotoError(
+          "No se pudo leer la foto de la cámara. Prueba a elegirla desde la galería o hacerla de nuevo."
+        );
       }
     },
-    [autoAnalyze, autoCutout, geminiConfigured, name, runBackgroundRemoval, runGeminiAnalysis]
+    [autoAnalyze, autoStudio, canUseAi, name, runGeminiAnalysis, runStudioEnhancement]
   );
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -274,10 +343,17 @@ export function AddGarmentModal() {
     }
   };
 
-  const handleManualCutout = () => {
-    if (!originalBlobRef.current || isProcessing) return;
+  const handleManualStudio = () => {
+    if (!originalUrl || isStudioLoading) return;
     const currentRun = ++runIdRef.current;
-    void runBackgroundRemoval(originalBlobRef.current, currentRun);
+    const hint = [name.trim(), subcategory.trim()].filter(Boolean).join(" · ");
+    void runStudioEnhancement(originalUrl, currentRun, hint || undefined);
+  };
+
+  const handleManualCutout = () => {
+    if (!originalBlobRef.current || isCutting) return;
+    const currentRun = ++runIdRef.current;
+    void runLocalCutout(originalBlobRef.current, currentRun);
   };
 
   const toggleSeason = (season: Season) => {
@@ -294,13 +370,20 @@ export function AddGarmentModal() {
     if (!originalUrl || isSaving) return;
 
     setIsSaving(true);
-    const hasCutout = Boolean(cutoutUrl && useCutout);
-    const finalImageUrl = hasCutout && cutoutUrl ? cutoutUrl : originalUrl;
+    const isStudio = photoMode === "studio" && Boolean(studioUrl);
+    const isCutout = photoMode === "cutout" && Boolean(cutoutUrl);
+    const finalImageUrl = isStudio
+      ? studioUrl!
+      : isCutout
+        ? cutoutUrl!
+        : originalUrl;
 
     const garment: Garment = {
       id: crypto.randomUUID(),
-      ownerId: ownerId || members[0]?.id || "member-1",
-      name: name.trim() || `${CATEGORY_LABELS[category]} ${primaryColor.toLowerCase()}`,
+      ownerId: ownerId || currentMemberId || members[0]?.id || "member-1",
+      name:
+        name.trim() ||
+        `${CATEGORY_LABELS[category]} ${primaryColor.toLowerCase()}`,
       category,
       subcategory: subcategory.trim() || CATEGORY_LABELS[category],
       primaryColor: primaryColor.trim() || "Neutro",
@@ -312,8 +395,9 @@ export function AddGarmentModal() {
       brand: brand.trim() || undefined,
       notes: notes.trim() || undefined,
       imageUrl: finalImageUrl,
-      originalImageUrl: cutoutUrl ? originalUrl : undefined,
-      bgRemoved: hasCutout,
+      originalImageUrl: isStudio || isCutout ? originalUrl : undefined,
+      bgRemoved: isStudio || isCutout,
+      studioEnhanced: isStudio,
       isDemo: false,
       isFavorite: false,
       status: "active",
@@ -325,7 +409,13 @@ export function AddGarmentModal() {
     closeAddModal();
   };
 
-  const previewUrl = useCutout && cutoutUrl ? cutoutUrl : originalUrl;
+  const previewUrl =
+    photoMode === "studio" && studioUrl
+      ? studioUrl
+      : photoMode === "cutout" && cutoutUrl
+        ? cutoutUrl
+        : originalUrl;
+  const isBusyImage = isStudioLoading || isCutting;
 
   return (
     <dialog
@@ -364,9 +454,9 @@ export function AddGarmentModal() {
         {/* Body */}
         <form
           onSubmit={handleSubmit}
-          className="overflow-y-auto overscroll-contain flex-1 grid grid-cols-1 md:grid-cols-[290px_1fr]"
+          className="overflow-y-auto overscroll-contain flex-1 grid grid-cols-1 md:grid-cols-[296px_1fr]"
         >
-          {/* Left: Upload & Background Removal */}
+          {/* Left: Upload & Studio Photo IA */}
           <div className="bg-[var(--raised)] p-5 flex flex-col gap-3.5 border-b md:border-b-0 md:border-r border-[var(--border)]">
             <input
               ref={cameraInputRef}
@@ -407,7 +497,7 @@ export function AddGarmentModal() {
                     Sube una foto de la prenda
                   </p>
                   <p className="text-[12px] text-[var(--muted)] mt-1">
-                    Mejor con luz natural y fondo liso
+                    La IA la convierte en foto de catálogo limpia y sin arrugas
                   </p>
                 </div>
 
@@ -432,57 +522,93 @@ export function AddGarmentModal() {
               </div>
             ) : (
               <div className="flex flex-col gap-3">
-                <div className="aspect-[3/4] rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-4 flex items-center justify-center overflow-hidden">
+                <div className="relative aspect-[3/4] rounded-[8px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden flex items-center justify-center">
                   <img
                     src={previewUrl}
                     alt={name || "Vista previa de prenda"}
-                    className="w-full h-full object-contain"
+                    className={
+                      photoMode === "studio" && studioUrl
+                        ? "w-full h-full object-cover"
+                        : "w-full h-full object-contain p-3"
+                    }
                   />
                 </div>
 
-                {/* Progress bar when cutting out background */}
-                {isProcessing && (
+                {/* Studio AI progress */}
+                {isStudioLoading && (
+                  <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] p-3">
+                    <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--text)]">
+                      <Sparkles
+                        className="w-3.5 h-3.5 text-[var(--accent)] shrink-0"
+                        strokeWidth={1.7}
+                      />
+                      <span>Creando foto profesional de catálogo...</span>
+                    </div>
+                    <p className="text-[11px] text-[var(--faint)] mt-1">
+                      Eliminando arrugas, objetos y ajustando iluminación de
+                      estudio. Suele tardar 6–12 s.
+                    </p>
+                  </div>
+                )}
+
+                {/* Local cutout progress */}
+                {isCutting && (
                   <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] p-3">
                     <div className="flex items-center justify-between gap-2 text-[12px] mb-1.5">
                       <span className="font-medium text-[var(--text)] truncate">
-                        {progressLabel}
+                        {cutProgressLabel}
                       </span>
                       <span className="num text-[var(--muted)] shrink-0">
-                        {progressPct}%
+                        {cutProgressPct}%
                       </span>
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-[var(--active)] overflow-hidden">
                       <div
                         className="h-full bg-[var(--accent)] transition-all duration-200"
-                        style={{ width: `${Math.max(4, progressPct)}%` }}
+                        style={{ width: `${Math.max(4, cutProgressPct)}%` }}
                       />
                     </div>
-                    <p className="text-[11px] text-[var(--faint)] mt-1.5">
-                      La primera vez descarga el modelo local (~40 MB); luego es
-                      mucho más rápido.
-                    </p>
                   </div>
                 )}
 
-                {/* Compare cutout vs original */}
-                {!isProcessing && cutoutUrl && (
-                  <div className="grid grid-cols-2 gap-1 p-0.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)]">
+                {/* Mode switcher when enhanced / cutout versions exist */}
+                {!isBusyImage && (studioUrl || cutoutUrl) && (
+                  <div
+                    className={`grid gap-1 p-0.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] ${
+                      studioUrl && cutoutUrl ? "grid-cols-3" : "grid-cols-2"
+                    }`}
+                  >
+                    {studioUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setPhotoMode("studio")}
+                        className={`pressable h-8 rounded-[4px] text-[12px] font-medium cursor-pointer ${
+                          photoMode === "studio"
+                            ? "bg-[var(--primary)] text-[var(--primary-ink)]"
+                            : "text-[var(--muted)]"
+                        }`}
+                      >
+                        Catálogo IA
+                      </button>
+                    )}
+                    {cutoutUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setPhotoMode("cutout")}
+                        className={`pressable h-8 rounded-[4px] text-[12px] font-medium cursor-pointer ${
+                          photoMode === "cutout"
+                            ? "bg-[var(--primary)] text-[var(--primary-ink)]"
+                            : "text-[var(--muted)]"
+                        }`}
+                      >
+                        Sin fondo
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setUseCutout(true)}
+                      onClick={() => setPhotoMode("original")}
                       className={`pressable h-8 rounded-[4px] text-[12px] font-medium cursor-pointer ${
-                        useCutout
-                          ? "bg-[var(--primary)] text-[var(--primary-ink)]"
-                          : "text-[var(--muted)]"
-                      }`}
-                    >
-                      Sin fondo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUseCutout(false)}
-                      className={`pressable h-8 rounded-[4px] text-[12px] font-medium cursor-pointer ${
-                        !useCutout
+                        photoMode === "original"
                           ? "bg-[var(--primary)] text-[var(--primary-ink)]"
                           : "text-[var(--muted)]"
                       }`}
@@ -492,74 +618,105 @@ export function AddGarmentModal() {
                   </div>
                 )}
 
-                {/* Manual retry/trigger */}
-                {!isProcessing && !cutoutUrl && (
-                  <button
-                    type="button"
-                    onClick={handleManualCutout}
-                    className="pressable hover-surface h-9 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[13px] font-medium text-[var(--text)] flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Scissors className="w-4 h-4" strokeWidth={1.6} />
-                    <span>Quitar fondo ahora</span>
-                  </button>
+                {/* Manual Studio / Cutout actions */}
+                {!isBusyImage && (
+                  <div className="flex flex-col gap-1.5">
+                    {canUseAi && (
+                      <button
+                        type="button"
+                        onClick={handleManualStudio}
+                        className="pressable hover-surface h-9 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Sparkles
+                          className="w-3.5 h-3.5 text-[var(--accent)]"
+                          strokeWidth={1.7}
+                        />
+                        <span>
+                          {studioUrl
+                            ? "Regenerar catálogo IA"
+                            : "Convertir a foto de catálogo IA"}
+                        </span>
+                      </button>
+                    )}
+
+                    {!cutoutUrl && (
+                      <button
+                        type="button"
+                        onClick={handleManualCutout}
+                        className="pressable hover-surface h-8 px-3 rounded-[6px] text-[12px] font-medium text-[var(--muted)] flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Scissors className="w-3.5 h-3.5" strokeWidth={1.6} />
+                        <span>Solo quitar fondo (rápido local)</span>
+                      </button>
+                    )}
+                  </div>
                 )}
 
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 pt-0.5">
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     className="pressable text-[12px] font-medium text-[var(--muted)] underline underline-offset-2 cursor-pointer"
                   >
-                    Cambiar foto
+                    Galería
                   </button>
                   <button
                     type="button"
                     onClick={() => cameraInputRef.current?.click()}
                     className="pressable text-[12px] font-medium text-[var(--muted)] underline underline-offset-2 cursor-pointer"
                   >
-                    Nueva foto
+                    Hacer otra foto
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Auto-cutout & AI toggles */}
+            {/* Toggles */}
             <div className="flex flex-col gap-2">
               <label className="flex items-center gap-2 text-[12px] text-[var(--muted)] cursor-pointer select-none">
                 <input
                   type="checkbox"
-                  checked={autoCutout}
-                  onChange={(e) => setAutoCutout(e.target.checked)}
-                  className="w-4 h-4 accent-[var(--accent)]"
+                  checked={autoStudio && canUseAi}
+                  disabled={!canUseAi}
+                  onChange={(e) => setAutoStudio(e.target.checked)}
+                  className="w-4 h-4 accent-[var(--accent)] disabled:opacity-50"
                 />
-                <span>Recortar fondo automáticamente al subir</span>
+                <span>
+                  Foto profesional de catálogo IA
+                  {!canUseAi ? " (requiere sesión e IA)" : ""}
+                </span>
               </label>
 
               <label className="flex items-center gap-2 text-[12px] text-[var(--muted)] cursor-pointer select-none">
                 <input
                   type="checkbox"
-                  checked={autoAnalyze && geminiConfigured}
-                  disabled={!geminiConfigured}
+                  checked={autoAnalyze && canUseAi}
+                  disabled={!canUseAi}
                   onChange={(e) => setAutoAnalyze(e.target.checked)}
                   className="w-4 h-4 accent-[var(--accent)] disabled:opacity-50"
                 />
                 <span>
                   Auto-etiquetar con Gemini IA
-                  {!geminiConfigured ? " (sin clave)" : ""}
+                  {!canUseAi ? " (sin clave)" : ""}
                 </span>
               </label>
             </div>
 
-            {cutoutError && (
+            {studioError && (
               <p className="text-[12px] leading-[1.4] text-[var(--negative)] bg-[var(--negative-soft)] border border-[#e7c5c2] rounded-[6px] px-3 py-2">
-                {cutoutError}
+                {studioError}
+              </p>
+            )}
+
+            {photoError && (
+              <p className="text-[12px] leading-[1.4] text-[var(--negative)] bg-[var(--negative-soft)] border border-[#e7c5c2] rounded-[6px] px-3 py-2">
+                {photoError}
               </p>
             )}
           </div>
 
           {/* Right: Metadata Form */}
           <div className="p-5 flex flex-col gap-4 bg-[var(--surface)]">
-            {/* AI Analyze Bar */}
             {originalUrl && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[var(--border)] bg-[var(--ground)] px-3 py-2.5">
                 <div className="flex items-center gap-2 text-[12px] min-w-0">
@@ -589,9 +746,12 @@ export function AddGarmentModal() {
                 ) : (
                   <button
                     type="button"
-                    disabled={isAnalyzing}
+                    disabled={isAnalyzing || !canUseAi}
                     onClick={() =>
-                      void runGeminiAnalysis(previewUrl ?? originalUrl, runIdRef.current)
+                      void runGeminiAnalysis(
+                        previewUrl ?? originalUrl,
+                        runIdRef.current
+                      )
                     }
                     className="pressable hover-surface h-7 px-2.5 rounded-[5px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] cursor-pointer disabled:opacity-50 shrink-0"
                   >
@@ -808,16 +968,18 @@ export function AddGarmentModal() {
 
               <button
                 type="submit"
-                disabled={!originalUrl || isProcessing || isSaving}
+                disabled={!originalUrl || isBusyImage || isSaving}
                 className="pressable hover-primary h-10 px-4 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[13px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shrink-0"
               >
                 <Check className="w-4 h-4" strokeWidth={1.8} />
                 <span>
                   {isSaving
                     ? "Guardando..."
-                    : isProcessing
-                      ? "Recortando..."
-                      : "Guardar prenda"}
+                    : isStudioLoading
+                      ? "Mejorando foto..."
+                      : isCutting
+                        ? "Recortando..."
+                        : "Guardar prenda"}
                 </span>
               </button>
             </div>

@@ -30,6 +30,7 @@ interface HouseholdRow {
 interface MemberRow {
   id: string;
   household_id: string;
+  user_id: string | null;
   name: string;
   tone: MemberTone;
   style_notes: string;
@@ -55,6 +56,7 @@ interface GarmentRow {
   image_path: string;
   original_image_path: string | null;
   bg_removed: boolean;
+  studio_enhanced?: boolean;
   is_favorite: boolean;
   status: GarmentStatus;
   created_at: string;
@@ -243,6 +245,7 @@ export async function loadCloudWardrobe(householdId: string): Promise<{
 
   const members: WardrobeMember[] = memberRows.map((m) => ({
     id: m.id,
+    userId: m.user_id ?? undefined,
     name: m.name,
     tone: m.tone,
     styleNotes: m.style_notes,
@@ -274,6 +277,7 @@ export async function loadCloudWardrobe(householdId: string): Promise<{
       ? signedMap.get(g.original_image_path)
       : undefined,
     bgRemoved: g.bg_removed,
+    studioEnhanced: Boolean(g.studio_enhanced),
     isDemo: false,
     isFavorite: g.is_favorite,
     status: g.status,
@@ -301,6 +305,16 @@ export async function loadCloudWardrobe(householdId: string): Promise<{
   }));
 
   return { members, garments, outfits };
+}
+
+export async function claimCloudMember(memberId: string): Promise<void> {
+  const supabase = getSupabaseBrowserClient();
+  const { error } = await supabase.rpc("claim_wardrobe_member", {
+    p_member_id: memberId,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function saveCloudMember(
@@ -401,6 +415,7 @@ export async function saveCloudGarment(
     image_path: imagePath,
     original_image_path: originalPath,
     bg_removed: garment.bgRemoved,
+    studio_enhanced: Boolean(garment.studioEnhanced),
     is_favorite: garment.isFavorite,
     status: garment.status,
     created_at: garment.createdAt,

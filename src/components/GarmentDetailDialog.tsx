@@ -1,8 +1,13 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Heart, Scissors, Trash2, X } from "lucide-react";
-import { dataUrlToBlob, removeGarmentBackground } from "@/lib/image/process";
+import { Check, Heart, Scissors, Sparkles, Trash2, X } from "lucide-react";
+import {
+  dataUrlToBlob,
+  rasterizeToPngDataUrl,
+  removeGarmentBackground,
+} from "@/lib/image/process";
+import { generateStudioGarmentPhoto } from "@/lib/ai/client";
 import {
   CATEGORY_LABELS,
   CATEGORY_ORDER,
@@ -38,6 +43,7 @@ export function GarmentDetailDialog({
   const [savedNotice, setSavedNotice] = useState(false);
   const [isCutting, setIsCutting] = useState(false);
   const [cutPct, setCutPct] = useState(0);
+  const [isStudioLoading, setIsStudioLoading] = useState(false);
   const [cutError, setCutError] = useState<string | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
 
@@ -51,6 +57,7 @@ export function GarmentDetailDialog({
       setSavedNotice(false);
       setIsCutting(false);
       setCutPct(0);
+      setIsStudioLoading(false);
       setCutError(null);
       setShowOriginal(false);
       if (!dialog.open) {
@@ -96,8 +103,43 @@ export function GarmentDetailDialog({
     onClose();
   };
 
+  const handleStudioExisting = async () => {
+    if (!draft || isStudioLoading || isCutting) return;
+    const sourceUrl = draft.originalImageUrl || draft.imageUrl;
+    if (sourceUrl.startsWith("data:image/svg+xml")) return;
+
+    setIsStudioLoading(true);
+    setCutError(null);
+    try {
+      const pngDataUrl = await rasterizeToPngDataUrl(sourceUrl, 1024);
+      const hint = [draft.name, draft.subcategory].filter(Boolean).join(" · ");
+      const res = await generateStudioGarmentPhoto(pngDataUrl, hint || undefined);
+      if (!res.data?.imageDataUrl) {
+        setCutError(
+          res.error || "No se pudo crear la foto profesional de catálogo."
+        );
+        return;
+      }
+      const updated: Garment = {
+        ...draft,
+        imageUrl: res.data.imageDataUrl,
+        imageStoragePath: undefined,
+        originalImageUrl: sourceUrl,
+        bgRemoved: true,
+        studioEnhanced: true,
+      };
+      setDraft(updated);
+      setShowOriginal(false);
+      await onSave(updated);
+    } catch {
+      setCutError("Error de conexión al generar la foto de catálogo IA.");
+    } finally {
+      setIsStudioLoading(false);
+    }
+  };
+
   const handleCutoutExisting = async () => {
-    if (!draft || isCutting) return;
+    if (!draft || isCutting || isStudioLoading) return;
     const sourceUrl = draft.originalImageUrl || draft.imageUrl;
     if (sourceUrl.startsWith("data:image/svg+xml")) return;
 
@@ -112,8 +154,10 @@ export function GarmentDetailDialog({
       const updated: Garment = {
         ...draft,
         imageUrl: cutout,
+        imageStoragePath: undefined,
         originalImageUrl: sourceUrl,
         bgRemoved: true,
+        studioEnhanced: false,
       };
       setDraft(updated);
       setShowOriginal(false);
@@ -209,11 +253,19 @@ export function GarmentDetailDialog({
           >
             {/* Preview Pedestal */}
             <div className="bg-[var(--raised)] p-6 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-[var(--border)]">
-              <div className="w-full max-w-[220px] aspect-[4/5] flex items-center justify-center">
+              <div
+                className={`w-full max-w-[230px] aspect-[3/4] rounded-[8px] overflow-hidden flex items-center justify-center ${
+                  !showOriginal && draft.studioEnhanced ? "bg-[var(--surface)]" : ""
+                }`}
+              >
                 <img
                   src={displayedImageUrl}
                   alt={draft.name}
-                  className="w-full h-full object-contain"
+                  className={
+                    !showOriginal && draft.studioEnhanced
+                      ? "w-full h-full object-cover"
+                      : "w-full h-full object-contain"
+                  }
                 />
               </div>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[12px] text-[var(--muted)]">
@@ -229,7 +281,7 @@ export function GarmentDetailDialog({
               </div>
 
               {hasBothVersions && (
-                <div className="mt-3 grid grid-cols-2 gap-1 p-0.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] w-full max-w-[200px]">
+                <div className="mt-3 grid grid-cols-2 gap-1 p-0.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] w-full max-w-[220px]">
                   <button
                     type="button"
                     onClick={() => setShowOriginal(false)}
@@ -239,7 +291,7 @@ export function GarmentDetailDialog({
                         : "text-[var(--muted)]"
                     }`}
                   >
-                    Sin fondo
+                    {draft.studioEnhanced ? "Catálogo IA" : "Sin fondo"}
                   </button>
                   <button
                     type="button"
@@ -255,18 +307,41 @@ export function GarmentDetailDialog({
                 </div>
               )}
 
-              {isRealPhoto && !draft.bgRemoved && (
-                <button
-                  type="button"
-                  onClick={handleCutoutExisting}
-                  disabled={isCutting}
-                  className="pressable hover-surface mt-3 h-8 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <Scissors className="w-3.5 h-3.5" strokeWidth={1.6} />
-                  <span className="num">
-                    {isCutting ? `Recortando ${cutPct}%` : "Recortar fondo"}
-                  </span>
-                </button>
+              {isRealPhoto && (
+                <div className="mt-3 flex flex-col items-center gap-1.5 w-full max-w-[220px]">
+                  <button
+                    type="button"
+                    onClick={handleStudioExisting}
+                    disabled={isStudioLoading || isCutting}
+                    className="pressable hover-surface w-full h-8 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles
+                      className="w-3.5 h-3.5 text-[var(--accent)]"
+                      strokeWidth={1.7}
+                    />
+                    <span>
+                      {isStudioLoading
+                        ? "Creando catálogo..."
+                        : draft.studioEnhanced
+                          ? "Regenerar catálogo IA"
+                          : "Convertir a catálogo IA"}
+                    </span>
+                  </button>
+
+                  {!draft.bgRemoved && (
+                    <button
+                      type="button"
+                      onClick={handleCutoutExisting}
+                      disabled={isCutting || isStudioLoading}
+                      className="pressable text-[12px] font-medium text-[var(--muted)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Scissors className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      <span className="num">
+                        {isCutting ? `Recortando ${cutPct}%` : "Solo quitar fondo"}
+                      </span>
+                    </button>
+                  )}
+                </div>
               )}
 
               {cutError && (

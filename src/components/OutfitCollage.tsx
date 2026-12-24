@@ -67,15 +67,19 @@ export function OutfitCollage({
             return (
               <div
                 key={item.id}
-                className={`w-full h-full rounded-[6px] bg-[var(--surface)] border border-[var(--border)] p-2 flex items-center justify-center overflow-hidden ${
-                  spanFull ? "col-span-2" : ""
-                }`}
+                className={`w-full h-full rounded-[6px] bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center overflow-hidden ${
+                  item.studioEnhanced ? "p-0" : "p-2"
+                } ${spanFull ? "col-span-2" : ""}`}
               >
                 <img
                   src={item.imageUrl}
                   alt={item.name}
                   loading="lazy"
-                  className="w-full h-full object-contain"
+                  className={
+                    item.studioEnhanced
+                      ? "w-full h-full object-cover"
+                      : "w-full h-full object-contain"
+                  }
                 />
               </div>
             );

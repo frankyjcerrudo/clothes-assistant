@@ -22,6 +22,7 @@ create table if not exists public.household_users (
 create table if not exists public.wardrobe_members (
   id uuid primary key default gen_random_uuid(),
   household_id uuid not null references public.households(id) on delete cascade,
+  user_id uuid references auth.users(id) on delete set null,
   name text not null,
   tone text not null check (tone in ('sage', 'clay')),
   style_notes text not null default '',
@@ -47,6 +48,7 @@ create table if not exists public.garments (
   image_path text not null,
   original_image_path text,
   bg_removed boolean not null default false,
+  studio_enhanced boolean not null default false,
   is_favorite boolean not null default false,
   status text not null default 'active' check (status in ('active', 'laundry', 'archived')),
   created_at timestamptz not null default now()
@@ -74,6 +76,10 @@ create table if not exists public.outfits (
 create index if not exists households_created_by_idx on public.households (created_by);
 create index if not exists household_users_user_id_idx on public.household_users (user_id);
 create index if not exists wardrobe_members_household_id_idx on public.wardrobe_members (household_id);
+create index if not exists wardrobe_members_user_id_idx on public.wardrobe_members (user_id);
+create unique index if not exists wardrobe_members_household_user_unique
+  on public.wardrobe_members (household_id, user_id)
+  where user_id is not null;
 create index if not exists garments_household_id_idx on public.garments (household_id);
 create index if not exists garments_owner_id_idx on public.garments (owner_id);
 create index if not exists outfits_household_id_idx on public.outfits (household_id);
@@ -221,10 +227,10 @@ begin
   insert into public.household_users (household_id, user_id)
   values (v_household.id, v_user_id);
 
-  insert into public.wardrobe_members (household_id, name, tone, style_notes, created_at)
+  insert into public.wardrobe_members (household_id, user_id, name, tone, style_notes, created_at)
   values
-    (v_household.id, coalesce(nullif(trim(p_member1_name), ''), 'Él'), 'sage', 'Líneas limpias, tonos neutros, capas ligeras y calzado cómodo.', now()),
-    (v_household.id, coalesce(nullif(trim(p_member2_name), ''), 'Ella'), 'clay', 'Estilo minimalista cálido, sastrería relajada y tejidos naturales.', now() + interval '1 millisecond');
+    (v_household.id, v_user_id, coalesce(nullif(trim(p_member1_name), ''), 'Él'), 'sage', 'Líneas limpias, tonos neutros, capas ligeras y calzado cómodo.', now()),
+    (v_household.id, null, coalesce(nullif(trim(p_member2_name), ''), 'Ella'), 'clay', 'Estilo minimalista cálido, sastrería relajada y tejidos naturales.', now() + interval '1 millisecond');
 
   return v_household;
 end;
@@ -277,12 +283,62 @@ begin
   values (v_household.id, v_user_id)
   on conflict do nothing;
 
+  if not exists (
+    select 1 from public.wardrobe_members
+    where household_id = v_household.id and user_id = v_user_id
+  ) then
+    update public.wardrobe_members
+    set user_id = v_user_id
+    where id = (
+      select id from public.wardrobe_members
+      where household_id = v_household.id and user_id is null
+      order by created_at asc
+      limit 1
+    );
+  end if;
+
   return v_household;
 end;
 $$;
 
 revoke all on function public.join_household_by_code(text) from public, anon;
 grant execute on function public.join_household_by_code(text) to authenticated;
+
+-- RPC para vincular un perfil de armario a la cuenta actual
+create or replace function public.claim_wardrobe_member(p_member_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user_id uuid := (select auth.uid());
+  v_household_id uuid;
+begin
+  if v_user_id is null then
+    raise exception 'Debes iniciar sesión.';
+  end if;
+
+  select household_id into v_household_id
+  from public.wardrobe_members
+  where id = p_member_id;
+
+  if v_household_id is null or not (select private.is_household_member(v_household_id)) then
+    raise exception 'No tienes permiso para asociar este perfil.';
+  end if;
+
+  update public.wardrobe_members
+  set user_id = null
+  where household_id = v_household_id and user_id = v_user_id;
+
+  update public.wardrobe_members
+  set user_id = v_user_id
+  where id = p_member_id and household_id = v_household_id;
+end;
+$$;
+
+revoke all on function public.claim_wardrobe_member(uuid) from public, anon;
+grant execute on function public.claim_wardrobe_member(uuid) to authenticated;
 
 -- Bucket privado para imágenes del armario (recortes, originales, lookbooks, probador)
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
