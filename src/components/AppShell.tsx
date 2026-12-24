@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Layers,
   Plus,
@@ -61,8 +61,18 @@ function BrandMark() {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { members, garments, activeScope, setActiveScope, openAddModal } =
     useWardrobe();
+
+  const isOnWardrobe = pathname === "/";
+
+  const handleSelectScope = (scope: "all" | string) => {
+    setActiveScope(scope);
+    if (!isOnWardrobe) {
+      router.push("/");
+    }
+  };
 
   const totalCount = garments.filter((g) => g.status !== "archived").length;
   const countFor = (memberId: string) =>
@@ -101,11 +111,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex flex-col gap-0.5">
             <button
               type="button"
-              onClick={() => setActiveScope("all")}
+              onClick={() => handleSelectScope("all")}
               className={`pressable hover-surface w-full h-[34px] px-2.5 rounded-[6px] flex items-center justify-between text-[13px] cursor-pointer ${
-                activeScope === "all"
+                isOnWardrobe && activeScope === "all"
                   ? "bg-[var(--active)] text-[var(--text)] font-medium"
-                  : "text-[var(--muted)]"
+                  : activeScope === "all"
+                    ? "text-[var(--text)] font-medium"
+                    : "text-[var(--muted)]"
               }`}
             >
               <span className="flex items-center gap-2 min-w-0">
@@ -125,11 +137,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   key={member.id}
                   type="button"
-                  onClick={() => setActiveScope(member.id)}
+                  onClick={() => handleSelectScope(member.id)}
                   className={`pressable hover-surface w-full h-[34px] px-2.5 rounded-[6px] flex items-center justify-between text-[13px] cursor-pointer ${
-                    isSelected
+                    isOnWardrobe && isSelected
                       ? "bg-[var(--active)] text-[var(--text)] font-medium"
-                      : "text-[var(--muted)]"
+                      : isSelected
+                        ? "text-[var(--text)] font-medium"
+                        : "text-[var(--muted)]"
                   }`}
                 >
                   <span className="flex items-center gap-2 min-w-0">
@@ -202,7 +216,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <button
               type="button"
-              onClick={() => setActiveScope("all")}
+              onClick={() => handleSelectScope("all")}
               className={`pressable h-7 px-2.5 rounded-[4px] text-[12px] whitespace-nowrap cursor-pointer ${
                 activeScope === "all"
                   ? "bg-[var(--surface)] text-[var(--text)] font-medium border border-[var(--border)]"
@@ -217,7 +231,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   key={member.id}
                   type="button"
-                  onClick={() => setActiveScope(member.id)}
+                  onClick={() => handleSelectScope(member.id)}
                   className={`pressable h-7 px-2.5 rounded-[4px] text-[12px] whitespace-nowrap cursor-pointer max-w-[84px] truncate ${
                     isSelected
                       ? "bg-[var(--surface)] text-[var(--text)] font-medium border border-[var(--border)]"

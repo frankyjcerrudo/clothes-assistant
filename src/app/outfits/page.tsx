@@ -27,23 +27,24 @@ export default function OutfitsPage() {
   } = useWardrobe();
 
   const [tab, setTab] = useState<"saved" | "create">("saved");
+  const [ownerFilter, setOwnerFilter] = useState<"all" | string>(activeScope);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [generatingId, setGeneratingId] = useState<string | null>(null);
 
   const visibleOutfits = useMemo(
     () =>
       outfits.filter(
-        (o) => activeScope === "all" || o.ownerId === activeScope
+        (o) => ownerFilter === "all" || o.ownerId === ownerFilter
       ),
-    [outfits, activeScope]
+    [outfits, ownerFilter]
   );
 
   const activeMember = useMemo(
     () =>
-      activeScope === "all"
+      ownerFilter === "all"
         ? null
-        : members.find((m) => m.id === activeScope) ?? null,
-    [members, activeScope]
+        : members.find((m) => m.id === ownerFilter) ?? null,
+    [members, ownerFilter]
   );
 
   const handleGenerateLookbook = async (outfit: Outfit) => {
@@ -123,30 +124,66 @@ export default function OutfitsPage() {
         </button>
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-5 border-b border-[var(--border)]">
-        <button
-          type="button"
-          onClick={() => setTab("saved")}
-          className={`pb-2.5 text-[14px] border-b-2 -mb-px cursor-pointer transition-colors num ${
-            tab === "saved"
-              ? "border-[var(--primary)] text-[var(--text)] font-medium"
-              : "border-transparent text-[var(--muted)]"
-          }`}
-        >
-          Guardados ({visibleOutfits.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("create")}
-          className={`pb-2.5 text-[14px] border-b-2 -mb-px cursor-pointer transition-colors ${
-            tab === "create"
-              ? "border-[var(--primary)] text-[var(--text)] font-medium"
-              : "border-transparent text-[var(--muted)]"
-          }`}
-        >
-          Crear outfit
-        </button>
+      {/* Tabs & Inline Owner Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)]">
+        <div className="flex items-center gap-5">
+          <button
+            type="button"
+            onClick={() => setTab("saved")}
+            className={`pb-2.5 text-[14px] border-b-2 -mb-px cursor-pointer transition-colors num ${
+              tab === "saved"
+                ? "border-[var(--primary)] text-[var(--text)] font-medium"
+                : "border-transparent text-[var(--muted)]"
+            }`}
+          >
+            Guardados ({visibleOutfits.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("create")}
+            className={`pb-2.5 text-[14px] border-b-2 -mb-px cursor-pointer transition-colors ${
+              tab === "create"
+                ? "border-[var(--primary)] text-[var(--text)] font-medium"
+                : "border-transparent text-[var(--muted)]"
+            }`}
+          >
+            Crear outfit
+          </button>
+        </div>
+
+        {tab === "saved" && (
+          <div
+            role="group"
+            aria-label="Filtrar outfits por persona"
+            className="flex items-center gap-1 pb-2"
+          >
+            <button
+              type="button"
+              onClick={() => setOwnerFilter("all")}
+              className={`pressable h-7 px-2.5 rounded-[5px] text-[12px] cursor-pointer border ${
+                ownerFilter === "all"
+                  ? "bg-[var(--primary)] text-[var(--primary-ink)] border-[var(--primary)] font-medium"
+                  : "bg-[var(--surface)] text-[var(--muted)] border-[var(--border)] hover-surface"
+              }`}
+            >
+              Todos
+            </button>
+            {members.map((member) => (
+              <button
+                key={member.id}
+                type="button"
+                onClick={() => setOwnerFilter(member.id)}
+                className={`pressable h-7 px-2.5 rounded-[5px] text-[12px] cursor-pointer border ${
+                  ownerFilter === member.id
+                    ? "bg-[var(--primary)] text-[var(--primary-ink)] border-[var(--primary)] font-medium"
+                    : "bg-[var(--surface)] text-[var(--muted)] border-[var(--border)] hover-surface"
+                }`}
+              >
+                {member.name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {tab === "create" ? (
@@ -234,7 +271,7 @@ export default function OutfitsPage() {
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">
-                    {owner && ownerTone && activeScope === "all" && (
+                    {owner && ownerTone && ownerFilter === "all" && (
                       <span
                         className="text-[11px] font-medium px-2 py-0.5 rounded-[4px]"
                         style={{

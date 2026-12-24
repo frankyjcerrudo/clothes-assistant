@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Check,
@@ -39,6 +39,12 @@ export default function StylistPage() {
       : members[0]?.id ?? "";
 
   const [targetMemberId, setTargetMemberId] = useState(defaultMemberId);
+
+  useEffect(() => {
+    if (activeScope !== "all" && members.some((m) => m.id === activeScope)) {
+      setTargetMemberId(activeScope);
+    }
+  }, [activeScope, members]);
   const [occasion, setOccasion] = useState<string>(OCCASION_OPTIONS[0]);
   const [weatherId, setWeatherId] = useState<string>("mild");
   const [temperatureC, setTemperatureC] = useState<number | undefined>(undefined);
