@@ -9,6 +9,7 @@ import {
   type Outfit,
 } from "@/types/wardrobe";
 import { rasterizeToPngDataUrl } from "@/lib/image/process";
+import { generateOutfitVisualWithAi } from "@/lib/ai/client";
 import { useWardrobe } from "@/components/WardrobeProvider";
 import { OutfitCollage } from "@/components/OutfitCollage";
 import { OutfitBuilder } from "@/components/OutfitBuilder";
@@ -65,29 +66,21 @@ export default function OutfitsPage() {
         }))
       );
 
-      const res = await fetch("/api/ai/try-on", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "flatlay",
-          memberName: owner?.name ?? "Usuario",
-          occasion: outfit.occasion,
-          garments: prepared,
-        }),
+      const res = await generateOutfitVisualWithAi({
+        mode: "flatlay",
+        memberName: owner?.name ?? "Usuario",
+        occasion: outfit.occasion,
+        garments: prepared,
       });
 
-      const data = (await res.json()) as {
-        imageDataUrl?: string;
-        error?: string;
-      };
-      if (!res.ok || !data.imageDataUrl) {
-        notify(data.error || "No se pudo generar la imagen del outfit.");
+      if (!res.data?.imageDataUrl) {
+        notify(res.error || "No se pudo generar la imagen del outfit.");
         return;
       }
 
       await updateOutfit({
         ...outfit,
-        previewImageUrl: data.imageDataUrl,
+        previewImageUrl: res.data.imageDataUrl,
         isAiGenerated: true,
       });
       notify("Lookbook IA añadido al outfit.");

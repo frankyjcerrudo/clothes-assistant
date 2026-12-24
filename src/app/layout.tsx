@@ -3,6 +3,7 @@ import { Instrument_Serif, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { WardrobeProvider } from "@/components/WardrobeProvider";
 import { AppShell } from "@/components/AppShell";
+import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -48,6 +49,7 @@ export default function RootLayout({
       className={`${plusJakartaSans.variable} ${instrumentSerif.variable}`}
     >
       <body className="antialiased">
+        <ServiceWorkerRegistrar />
         <WardrobeProvider>
           <AppShell>{children}</AppShell>
         </WardrobeProvider>

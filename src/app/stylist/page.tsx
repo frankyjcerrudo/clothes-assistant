@@ -19,6 +19,10 @@ import {
   type TrendSource,
 } from "@/types/wardrobe";
 import { rasterizeToPngDataUrl } from "@/lib/image/process";
+import {
+  generateOutfitVisualWithAi,
+  recommendOutfitsWithAi,
+} from "@/lib/ai/client";
 import { useWardrobe } from "@/components/WardrobeProvider";
 import { OutfitCollage } from "@/components/OutfitCollage";
 
@@ -28,6 +32,7 @@ export default function StylistPage() {
     garments,
     activeScope,
     geminiConfigured,
+    authUser,
     healthChecked,
     addOutfit,
     notify,
@@ -146,46 +151,36 @@ export default function StylistPage() {
       WEATHER_OPTIONS.find((w) => w.id === weatherId)?.label ?? weatherId;
 
     try {
-      const res = await fetch("/api/ai/recommend-outfits", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          memberName: targetMember.name,
-          memberStyleNotes: targetMember.styleNotes,
-          occasion,
-          weather: weatherLabel,
-          temperatureC,
-          customPrompt,
-          includeTrends,
-          garments: availableGarments.map((g) => ({
-            id: g.id,
-            name: g.name,
-            category: CATEGORY_LABELS[g.category],
-            subcategory: g.subcategory,
-            primaryColor: g.primaryColor,
-            seasons: g.seasons,
-            material: g.material,
-            styles: g.styles,
-            notes: g.notes,
-          })),
-        }),
+      const res = await recommendOutfitsWithAi({
+        memberName: targetMember.name,
+        memberStyleNotes: targetMember.styleNotes,
+        occasion,
+        weather: weatherLabel,
+        temperatureC,
+        customPrompt,
+        includeTrends,
+        garments: availableGarments.map((g) => ({
+          id: g.id,
+          name: g.name,
+          category: CATEGORY_LABELS[g.category],
+          subcategory: g.subcategory,
+          primaryColor: g.primaryColor,
+          seasons: g.seasons,
+          material: g.material,
+          styles: g.styles,
+          notes: g.notes,
+        })),
       });
 
-      const data = (await res.json()) as {
-        recommendations?: OutfitRecommendation[];
-        trendSources?: TrendSource[];
-        error?: string;
-      };
-
-      if (!res.ok || !data.recommendations) {
-        setError(data.error || "No se pudieron generar propuestas.");
+      if (!res.data?.recommendations) {
+        setError(res.error || "No se pudieron generar propuestas.");
         return;
       }
 
-      setRecommendations(data.recommendations);
-      setTrendSources(data.trendSources ?? []);
+      setRecommendations(res.data.recommendations);
+      setTrendSources(res.data.trendSources ?? []);
     } catch {
-      setError("Error de conexión con el servidor.");
+      setError("Error de conexión con el servicio de IA.");
     } finally {
       setIsLoadingRecs(false);
     }
@@ -224,28 +219,20 @@ export default function StylistPage() {
           ? await rasterizeToPngDataUrl(targetMember.tryOnPhotoUrl, 1024)
           : undefined;
 
-      const res = await fetch("/api/ai/try-on", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode,
-          memberName: targetMember.name,
-          occasion,
-          garments: prepared,
-          personPhotoDataUrl,
-        }),
+      const res = await generateOutfitVisualWithAi({
+        mode,
+        memberName: targetMember.name,
+        occasion,
+        garments: prepared,
+        personPhotoDataUrl,
       });
 
-      const data = (await res.json()) as {
-        imageDataUrl?: string;
-        error?: string;
-      };
-      if (!res.ok || !data.imageDataUrl) {
-        notify(data.error || "No se pudo generar la imagen con IA.");
+      if (!res.data?.imageDataUrl) {
+        notify(res.error || "No se pudo generar la imagen con IA.");
         return;
       }
 
-      setGeneratedImages((prev) => ({ ...prev, [idx]: data.imageDataUrl! }));
+      setGeneratedImages((prev) => ({ ...prev, [idx]: res.data!.imageDataUrl }));
       notify(
         mode === "tryon"
           ? "Probador virtual listo."
@@ -297,18 +284,18 @@ export default function StylistPage() {
         </p>
       </div>
 
-      {healthChecked && !geminiConfigured && (
+      {healthChecked && (!geminiConfigured || !authUser) && (
         <div className="rounded-[8px] border border-[#e5d9b8] bg-[#fffbeb] px-4 py-3 text-[13px] text-[#73510d] flex flex-wrap items-center justify-between gap-3">
           <p>
-            Falta añadir <code className="font-mono">GEMINI_API_KEY</code> en{" "}
-            <code className="font-mono">.env.local</code> y reiniciar el
-            servidor para activar el estilista IA.
+            {!geminiConfigured
+              ? "Falta desplegar la Edge Function clothes-ai con el secreto GEMINI_API_KEY en Supabase."
+              : "Inicia sesión en tu cuenta de Supabase para usar el estilista IA."}
           </p>
           <Link
             href="/settings"
             className="font-medium underline underline-offset-2 shrink-0"
           >
-            Cómo configurarlo
+            Ir a Ajustes
           </Link>
         </div>
       )}
@@ -459,7 +446,7 @@ export default function StylistPage() {
 
           <button
             type="submit"
-            disabled={isLoadingRecs || !geminiConfigured}
+            disabled={isLoadingRecs || !geminiConfigured || !authUser}
             className="pressable hover-primary h-10 px-5 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[13px] font-medium flex items-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             <Sparkles className="w-4 h-4" strokeWidth={1.7} />

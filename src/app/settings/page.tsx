@@ -40,9 +40,9 @@ const ROADMAP = [
   },
   {
     phase: "Fase 6",
-    title: "Despliegue e instalación como app PWA en los móviles",
-    status: "Pendiente",
-    done: false,
+    title: "Edge Function + exportación estática para GitHub Pages",
+    status: "Hecho",
+    done: true,
   },
 ] as const;
 
@@ -176,8 +176,8 @@ export default function SettingsPage() {
 
         <p className="text-[13px] leading-[1.5] text-[var(--muted)]">
           {geminiConfigured
-            ? "Auto-etiquetado, estilista con tendencias (Google Search) y generación de vistas visuales están activos en el servidor."
-            : "Crea el archivo c:/Repos/clothes-assistant/.env.local con la línea GEMINI_API_KEY=tu_clave y reinicia npm run dev. Puedes usar una API key de la misma cuenta de facturación de Google AI Studio que ya usas en Sabory."}
+            ? "Auto-etiquetado, estilista con tendencias (Google Search) y generación visual funcionan mediante la Edge Function clothes-ai de Supabase (igual que en Sabory), manteniendo la clave oculta y segura."
+            : "Despliega la Supabase Edge Function clothes-ai y añade el secreto GEMINI_API_KEY en el panel de Supabase (Edge Functions → Secrets). Así funciona en GitHub Pages sin necesitar Vercel ni exponer tu clave."}
         </p>
       </section>
 

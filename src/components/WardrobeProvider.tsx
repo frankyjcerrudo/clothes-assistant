@@ -25,6 +25,7 @@ import {
   getSupabaseBrowserClient,
   isSupabaseConfigured,
 } from "@/lib/supabase/client";
+import { checkAiHealth } from "@/lib/ai/client";
 import {
   createCloudHousehold,
   deleteCloudGarment,
@@ -159,19 +160,16 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshHealth = useCallback(async () => {
+    const configured = isSupabaseConfigured();
+    setSupabaseConfigured(configured);
+    if (!configured) {
+      setGeminiConfigured(false);
+      setHealthChecked(true);
+      return;
+    }
     try {
-      const res = await fetch("/api/health", { cache: "no-store" });
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        geminiConfigured?: boolean;
-        supabaseConfigured?: boolean;
-      };
-      setGeminiConfigured(Boolean(data.geminiConfigured));
-      if (typeof data.supabaseConfigured === "boolean") {
-        setSupabaseConfigured(
-          data.supabaseConfigured && isSupabaseConfigured()
-        );
-      }
+      const health = await checkAiHealth();
+      setGeminiConfigured(health.geminiConfigured);
     } catch {
       setGeminiConfigured(false);
     } finally {
@@ -229,6 +227,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
           setGarments(local.garments);
           setOutfits(local.outfits);
         }
+        void refreshHealth();
       } catch (err) {
         notify(
           err instanceof Error
@@ -240,7 +239,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         setIsLoading(false);
       }
     },
-    [loadLocal, notify]
+    [loadLocal, notify, refreshHealth]
   );
 
   // Initial load + auth subscription

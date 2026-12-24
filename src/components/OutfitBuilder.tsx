@@ -10,6 +10,7 @@ import {
   type Outfit,
 } from "@/types/wardrobe";
 import { rasterizeToPngDataUrl } from "@/lib/image/process";
+import { generateOutfitVisualWithAi } from "@/lib/ai/client";
 import { useWardrobe } from "./WardrobeProvider";
 import { OutfitCollage } from "./OutfitCollage";
 
@@ -113,29 +114,20 @@ export function OutfitBuilder({ onSaved }: OutfitBuilderProps) {
           ? await rasterizeToPngDataUrl(owner.tryOnPhotoUrl, 1024)
           : undefined;
 
-      const res = await fetch("/api/ai/try-on", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode,
-          memberName: owner?.name ?? "Usuario",
-          occasion,
-          garments: preparedGarments,
-          personPhotoDataUrl,
-        }),
+      const res = await generateOutfitVisualWithAi({
+        mode,
+        memberName: owner?.name ?? "Usuario",
+        occasion,
+        garments: preparedGarments,
+        personPhotoDataUrl,
       });
 
-      const data = (await res.json()) as {
-        imageDataUrl?: string;
-        error?: string;
-      };
-
-      if (!res.ok || !data.imageDataUrl) {
-        setGenError(data.error || "No se pudo generar la imagen con IA.");
+      if (!res.data?.imageDataUrl) {
+        setGenError(res.error || "No se pudo generar la imagen con IA.");
         return;
       }
 
-      setPreviewImageUrl(data.imageDataUrl);
+      setPreviewImageUrl(res.data.imageDataUrl);
       notify(
         mode === "tryon"
           ? "Probador virtual generado."
@@ -221,11 +213,12 @@ export function OutfitBuilder({ onSaved }: OutfitBuilderProps) {
 
           {!geminiConfigured && (
             <p className="text-[12px] text-[var(--faint)]">
-              Configura <code className="font-mono">GEMINI_API_KEY</code> en{" "}
+              Configura el secreto <code className="font-mono">GEMINI_API_KEY</code>{" "}
+              en Supabase (ver{" "}
               <Link href="/settings" className="text-[var(--accent)] underline">
                 Ajustes
-              </Link>{" "}
-              para generar vistas IA.
+              </Link>
+              ) para generar vistas IA.
             </p>
           )}
 

@@ -17,7 +17,6 @@ import {
   SEASON_LABELS,
   SEASON_ORDER,
   type Garment,
-  type GarmentAnalysis,
   type GarmentCategory,
   type Season,
 } from "@/types/wardrobe";
@@ -27,6 +26,7 @@ import {
   rasterizeToPngDataUrl,
   removeGarmentBackground,
 } from "@/lib/image/process";
+import { analyzeGarmentWithAi } from "@/lib/ai/client";
 import { useWardrobe } from "./WardrobeProvider";
 
 export function AddGarmentModal() {
@@ -133,30 +133,20 @@ export function AddGarmentModal() {
 
       try {
         const pngDataUrl = await rasterizeToPngDataUrl(sourceUrl, 1024);
-        const res = await fetch("/api/ai/analyze-garment", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ imageDataUrl: pngDataUrl }),
-        });
-
-        const data = (await res.json()) as {
-          analysis?: GarmentAnalysis;
-          error?: string;
-          missingApiKey?: boolean;
-        };
+        const res = await analyzeGarmentWithAi(pngDataUrl);
 
         if (runIdRef.current !== currentRun) return;
 
-        if (!res.ok || !data.analysis) {
-          if (data.missingApiKey) {
+        if (!res.data?.analysis) {
+          if (res.missingApiKey) {
             setAiMissingKey(true);
           } else {
-            setAiError(data.error || "No se pudo analizar la prenda con IA.");
+            setAiError(res.error || "No se pudo analizar la prenda con IA.");
           }
           return;
         }
 
-        const a = data.analysis;
+        const a = res.data.analysis;
         setName(a.name);
         setCategory(a.category);
         setSubcategory(a.subcategory);
@@ -583,7 +573,7 @@ export function AddGarmentModal() {
                       : aiDone
                         ? "Datos completados con Gemini"
                         : aiMissingKey
-                          ? "Falta GEMINI_API_KEY en .env.local"
+                          ? "Falta secreto GEMINI_API_KEY en Supabase"
                           : "Autocompletar ficha con IA"}
                   </span>
                 </div>
