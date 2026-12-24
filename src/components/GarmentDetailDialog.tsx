@@ -1,13 +1,31 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Heart, Scissors, Sparkles, Trash2, X } from "lucide-react";
+import {
+  Camera,
+  Check,
+  Heart,
+  RotateCw,
+  Scissors,
+  Sparkles,
+  Trash2,
+  Upload,
+  Wand2,
+  X,
+} from "lucide-react";
 import {
   dataUrlToBlob,
+  isAcceptedImageFile,
+  normalizeAndCompressImage,
   rasterizeToPngDataUrl,
   removeGarmentBackground,
+  rotateImageDataUrl,
 } from "@/lib/image/process";
-import { generateStudioGarmentPhoto } from "@/lib/ai/client";
+import {
+  analyzeGarmentWithAi,
+  generateStudioGarmentPhoto,
+} from "@/lib/ai/client";
+import { useWardrobe } from "./WardrobeProvider";
 import {
   CATEGORY_LABELS,
   CATEGORY_ORDER,
@@ -26,7 +44,7 @@ interface GarmentDetailDialogProps {
   garment: Garment | null;
   members: WardrobeMember[];
   onClose: () => void;
-  onSave: (garment: Garment) => Promise<void>;
+  onSave: (garment: Garment) => Promise<Garment | void>;
   onDelete: (id: string) => Promise<void>;
 }
 
@@ -37,14 +55,26 @@ export function GarmentDetailDialog({
   onSave,
   onDelete,
 }: GarmentDetailDialogProps) {
+  const { geminiConfigured, authUser } = useWardrobe();
+  const canUseAi = geminiConfigured && Boolean(authUser);
+
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const openGarmentIdRef = useRef<string | null>(null);
+  const runIdRef = useRef(0);
+
   const [draft, setDraft] = useState<Garment | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [isReplacingPhoto, setIsReplacingPhoto] = useState(false);
+  const [isRotating, setIsRotating] = useState(false);
   const [isCutting, setIsCutting] = useState(false);
   const [cutPct, setCutPct] = useState(0);
   const [isStudioLoading, setIsStudioLoading] = useState(false);
+  const [isReanalyzing, setIsReanalyzing] = useState(false);
   const [cutError, setCutError] = useState<string | null>(null);
+  const [aiRefreshNotice, setAiRefreshNotice] = useState<string | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
 
   useEffect(() => {
@@ -52,19 +82,31 @@ export function GarmentDetailDialog({
     if (!dialog) return;
 
     if (garment) {
-      setDraft(garment);
-      setConfirmDelete(false);
-      setSavedNotice(false);
-      setIsCutting(false);
-      setCutPct(0);
-      setIsStudioLoading(false);
-      setCutError(null);
-      setShowOriginal(false);
+      if (openGarmentIdRef.current !== garment.id) {
+        openGarmentIdRef.current = garment.id;
+        runIdRef.current += 1;
+        setDraft(garment);
+        setConfirmDelete(false);
+        setSavedNotice(false);
+        setIsReplacingPhoto(false);
+        setIsRotating(false);
+        setIsCutting(false);
+        setCutPct(0);
+        setIsStudioLoading(false);
+        setIsReanalyzing(false);
+        setCutError(null);
+        setAiRefreshNotice(null);
+        setShowOriginal(false);
+      }
       if (!dialog.open) {
         dialog.showModal();
       }
-    } else if (dialog.open) {
-      dialog.close();
+    } else {
+      openGarmentIdRef.current = null;
+      runIdRef.current += 1;
+      if (dialog.open) {
+        dialog.close();
+      }
     }
   }, [garment]);
 
@@ -85,6 +127,29 @@ export function GarmentDetailDialog({
     });
   };
 
+  const persistPhotoUpdate = async (
+    nextDraft: Garment,
+    currentRun: number
+  ) => {
+    setDraft(nextDraft);
+    const saved = await onSave(nextDraft);
+    if (saved && runIdRef.current === currentRun) {
+      setDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              imageUrl: saved.imageUrl,
+              imageStoragePath: saved.imageStoragePath,
+              originalImageUrl: saved.originalImageUrl,
+              originalStoragePath: saved.originalStoragePath,
+              bgRemoved: saved.bgRemoved,
+              studioEnhanced: saved.studioEnhanced,
+            }
+          : prev
+      );
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft) return;
@@ -93,6 +158,7 @@ export function GarmentDetailDialog({
       name: draft.name.trim() || "Prenda sin título",
       notes: draft.notes?.trim() || "",
     });
+    setAiRefreshNotice(null);
     setSavedNotice(true);
     window.setTimeout(() => setSavedNotice(false), 1800);
   };
@@ -103,71 +169,340 @@ export function GarmentDetailDialog({
     onClose();
   };
 
+  const handleReplacePhotoFile = async (file: File) => {
+    if (!draft || isPhotoBusy) return;
+    if (!isAcceptedImageFile(file)) {
+      setCutError(
+        "Selecciona un archivo de imagen válido (JPG, PNG, WebP o HEIC)."
+      );
+      return;
+    }
+
+    const currentRun = ++runIdRef.current;
+    const baseDraft = draft;
+    const prevImagePath = baseDraft.imageStoragePath;
+    const prevOriginalPath = baseDraft.originalStoragePath;
+
+    setIsReplacingPhoto(true);
+    setCutError(null);
+    setAiRefreshNotice(null);
+
+    try {
+      const processed = await normalizeAndCompressImage(file, 1280);
+      if (runIdRef.current !== currentRun) return;
+
+      const previewDraft: Garment = {
+        ...baseDraft,
+        imageUrl: processed.dataUrl,
+        originalImageUrl: undefined,
+        bgRemoved: false,
+        studioEnhanced: false,
+      };
+      setDraft(previewDraft);
+      setShowOriginal(false);
+      setIsReplacingPhoto(false);
+
+      if (canUseAi) {
+        setIsStudioLoading(true);
+        try {
+          const pngDataUrl = await rasterizeToPngDataUrl(
+            processed.dataUrl,
+            1024
+          );
+          if (runIdRef.current !== currentRun) return;
+          const hint = [baseDraft.name, baseDraft.subcategory]
+            .filter(Boolean)
+            .join(" · ");
+          const res = await generateStudioGarmentPhoto(
+            pngDataUrl,
+            hint || undefined
+          );
+          if (runIdRef.current !== currentRun) return;
+
+          if (res.data?.imageDataUrl) {
+            await persistPhotoUpdate(
+              {
+                ...baseDraft,
+                imageUrl: res.data.imageDataUrl,
+                imageStoragePath: prevImagePath,
+                originalImageUrl: processed.dataUrl,
+                originalStoragePath: prevOriginalPath,
+                bgRemoved: true,
+                studioEnhanced: true,
+              },
+              currentRun
+            );
+            setShowOriginal(false);
+            return;
+          }
+
+          setCutError(
+            res.error ||
+              "No se pudo crear la foto de catálogo IA. Se guardó la nueva foto original."
+          );
+        } catch {
+          if (runIdRef.current !== currentRun) return;
+          setCutError(
+            "Error de conexión con la IA. Se guardó la nueva foto original."
+          );
+        } finally {
+          if (runIdRef.current === currentRun) {
+            setIsStudioLoading(false);
+          }
+        }
+      }
+
+      if (runIdRef.current !== currentRun) return;
+      await persistPhotoUpdate(
+        {
+          ...baseDraft,
+          imageUrl: processed.dataUrl,
+          imageStoragePath: prevImagePath,
+          originalImageUrl: undefined,
+          originalStoragePath: undefined,
+          bgRemoved: false,
+          studioEnhanced: false,
+        },
+        currentRun
+      );
+    } catch {
+      if (runIdRef.current !== currentRun) return;
+      setCutError("No se pudo leer la nueva foto. Inténtalo de nuevo.");
+    } finally {
+      if (runIdRef.current === currentRun) {
+        setIsReplacingPhoto(false);
+      }
+    }
+  };
+
+  const handlePhotoInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) {
+      void handleReplacePhotoFile(file);
+    }
+  };
+
   const handleStudioExisting = async () => {
-    if (!draft || isStudioLoading || isCutting) return;
+    if (!draft || isPhotoBusy) return;
     const sourceUrl = draft.originalImageUrl || draft.imageUrl;
     if (sourceUrl.startsWith("data:image/svg+xml")) return;
 
+    const currentRun = ++runIdRef.current;
+    const baseDraft = draft;
+    const preservedOriginalUrl = baseDraft.originalImageUrl || baseDraft.imageUrl;
+    const preservedOriginalPath =
+      baseDraft.originalStoragePath || baseDraft.imageStoragePath;
+
     setIsStudioLoading(true);
     setCutError(null);
+    setAiRefreshNotice(null);
     try {
       const pngDataUrl = await rasterizeToPngDataUrl(sourceUrl, 1024);
-      const hint = [draft.name, draft.subcategory].filter(Boolean).join(" · ");
+      if (runIdRef.current !== currentRun) return;
+      const hint = [baseDraft.name, baseDraft.subcategory]
+        .filter(Boolean)
+        .join(" · ");
       const res = await generateStudioGarmentPhoto(pngDataUrl, hint || undefined);
+      if (runIdRef.current !== currentRun) return;
+
       if (!res.data?.imageDataUrl) {
         setCutError(
           res.error || "No se pudo crear la foto profesional de catálogo."
         );
         return;
       }
+
       const updated: Garment = {
-        ...draft,
+        ...baseDraft,
         imageUrl: res.data.imageDataUrl,
-        imageStoragePath: undefined,
-        originalImageUrl: sourceUrl,
+        imageStoragePath: baseDraft.imageStoragePath,
+        originalImageUrl: preservedOriginalUrl,
+        originalStoragePath: preservedOriginalPath,
         bgRemoved: true,
         studioEnhanced: true,
       };
-      setDraft(updated);
       setShowOriginal(false);
-      await onSave(updated);
+      await persistPhotoUpdate(updated, currentRun);
     } catch {
+      if (runIdRef.current !== currentRun) return;
       setCutError("Error de conexión al generar la foto de catálogo IA.");
     } finally {
-      setIsStudioLoading(false);
+      if (runIdRef.current === currentRun) {
+        setIsStudioLoading(false);
+      }
+    }
+  };
+
+  const handleRotatePhoto = async () => {
+    if (!draft || isPhotoBusy) return;
+    const editingOriginal = Boolean(showOriginal && draft.originalImageUrl);
+    const targetUrl = editingOriginal
+      ? draft.originalImageUrl!
+      : draft.imageUrl;
+    if (targetUrl.startsWith("data:image/svg+xml")) return;
+
+    const currentRun = ++runIdRef.current;
+    const baseDraft = draft;
+    const preserveAlpha =
+      !editingOriginal && baseDraft.bgRemoved && !baseDraft.studioEnhanced;
+
+    setIsRotating(true);
+    setCutError(null);
+    setAiRefreshNotice(null);
+    try {
+      const rotatedDataUrl = await rotateImageDataUrl(
+        targetUrl,
+        90,
+        preserveAlpha
+      );
+      if (runIdRef.current !== currentRun) return;
+
+      const updated: Garment = editingOriginal
+        ? {
+            ...baseDraft,
+            originalImageUrl: rotatedDataUrl,
+          }
+        : {
+            ...baseDraft,
+            imageUrl: rotatedDataUrl,
+          };
+
+      await persistPhotoUpdate(updated, currentRun);
+    } catch {
+      if (runIdRef.current !== currentRun) return;
+      setCutError("No se pudo girar la imagen. Inténtalo de nuevo.");
+    } finally {
+      if (runIdRef.current === currentRun) {
+        setIsRotating(false);
+      }
     }
   };
 
   const handleCutoutExisting = async () => {
-    if (!draft || isCutting || isStudioLoading) return;
+    if (!draft || isPhotoBusy) return;
     const sourceUrl = draft.originalImageUrl || draft.imageUrl;
     if (sourceUrl.startsWith("data:image/svg+xml")) return;
+
+    const currentRun = ++runIdRef.current;
+    const baseDraft = draft;
+    const preservedOriginalUrl = baseDraft.originalImageUrl || baseDraft.imageUrl;
+    const preservedOriginalPath =
+      baseDraft.originalStoragePath || baseDraft.imageStoragePath;
 
     setIsCutting(true);
     setCutPct(5);
     setCutError(null);
+    setAiRefreshNotice(null);
     try {
       const blob = await dataUrlToBlob(sourceUrl);
+      if (runIdRef.current !== currentRun) return;
       const cutout = await removeGarmentBackground(blob, (pct) => {
-        setCutPct(pct);
+        if (runIdRef.current === currentRun) {
+          setCutPct(pct);
+        }
       });
+      if (runIdRef.current !== currentRun) return;
+
       const updated: Garment = {
-        ...draft,
+        ...baseDraft,
         imageUrl: cutout,
-        imageStoragePath: undefined,
-        originalImageUrl: sourceUrl,
+        imageStoragePath: baseDraft.imageStoragePath,
+        originalImageUrl: preservedOriginalUrl,
+        originalStoragePath: preservedOriginalPath,
         bgRemoved: true,
         studioEnhanced: false,
       };
-      setDraft(updated);
       setShowOriginal(false);
-      await onSave(updated);
+      await persistPhotoUpdate(updated, currentRun);
     } catch {
+      if (runIdRef.current !== currentRun) return;
       setCutError("No se pudo recortar el fondo. Inténtalo de nuevo.");
     } finally {
-      setIsCutting(false);
+      if (runIdRef.current === currentRun) {
+        setIsCutting(false);
+      }
     }
   };
+
+  const handleUseOriginal = async () => {
+    if (!draft || !draft.originalImageUrl || isPhotoBusy) return;
+    const currentRun = ++runIdRef.current;
+    const updated: Garment = {
+      ...draft,
+      imageUrl: draft.originalImageUrl,
+      imageStoragePath: draft.originalStoragePath,
+      originalImageUrl: undefined,
+      originalStoragePath: undefined,
+      bgRemoved: false,
+      studioEnhanced: false,
+    };
+    setCutError(null);
+    setAiRefreshNotice(null);
+    setShowOriginal(false);
+    await persistPhotoUpdate(updated, currentRun);
+  };
+
+  const handleReanalyzeWithAi = async () => {
+    if (!draft || isPhotoBusy || isReanalyzing || !canUseAi) return;
+    const sourceUrl = draft.originalImageUrl || draft.imageUrl;
+    if (sourceUrl.startsWith("data:image/svg+xml")) return;
+
+    const currentRun = ++runIdRef.current;
+    setIsReanalyzing(true);
+    setCutError(null);
+    setAiRefreshNotice(null);
+    try {
+      const pngDataUrl = await rasterizeToPngDataUrl(sourceUrl, 1024);
+      if (runIdRef.current !== currentRun) return;
+      const res = await analyzeGarmentWithAi(pngDataUrl);
+      if (runIdRef.current !== currentRun) return;
+
+      if (!res.data?.analysis) {
+        setCutError(res.error || "No se pudo re-analizar la prenda con IA.");
+        return;
+      }
+
+      const a = res.data.analysis;
+      setDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              name: a.name,
+              category: a.category,
+              subcategory: a.subcategory,
+              primaryColor: a.primaryColor,
+              primaryColorHex: a.primaryColorHex,
+              seasons: a.seasons,
+              styles: a.styles,
+              formality: Math.round(Math.min(5, Math.max(1, a.formality))),
+              material: a.material,
+              notes: a.notes,
+            }
+          : prev
+      );
+      setAiRefreshNotice("Datos actualizados · Pulsa Guardar cambios");
+    } catch {
+      if (runIdRef.current !== currentRun) return;
+      setCutError("Error de conexión al analizar la prenda con Gemini.");
+    } finally {
+      if (runIdRef.current === currentRun) {
+        setIsReanalyzing(false);
+      }
+    }
+  };
+
+  const isPhotoBusy =
+    isReplacingPhoto || isStudioLoading || isCutting || isRotating;
+  const busyLabel = isReplacingPhoto
+    ? "Preparando foto..."
+    : isStudioLoading
+      ? "Creando catálogo IA..."
+      : isRotating
+        ? "Girando foto..."
+        : isCutting
+          ? `Recortando ${cutPct}%`
+          : "";
 
   const isRealPhoto = Boolean(
     draft && !draft.imageUrl.startsWith("data:image/svg+xml")
@@ -253,8 +588,24 @@ export function GarmentDetailDialog({
           >
             {/* Preview Pedestal */}
             <div className="bg-[var(--raised)] p-6 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-[var(--border)]">
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handlePhotoInputChange}
+                className="hidden"
+              />
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoInputChange}
+                className="hidden"
+              />
+
               <div
-                className={`w-full max-w-[230px] aspect-[3/4] rounded-[8px] overflow-hidden flex items-center justify-center ${
+                className={`relative w-full max-w-[230px] aspect-[3/4] rounded-[8px] overflow-hidden flex items-center justify-center ${
                   !showOriginal && draft.studioEnhanced ? "bg-[var(--surface)]" : ""
                 }`}
               >
@@ -267,7 +618,15 @@ export function GarmentDetailDialog({
                       : "w-full h-full object-contain"
                   }
                 />
+                {isPhotoBusy && (
+                  <div className="absolute inset-0 bg-[var(--surface)]/85 flex items-center justify-center px-4 text-center">
+                    <span className="text-[12px] font-medium text-[var(--text)] num">
+                      {busyLabel}
+                    </span>
+                  </div>
+                )}
               </div>
+
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[12px] text-[var(--muted)]">
                 <span className="inline-flex items-center gap-1.5">
                   <span
@@ -307,12 +666,39 @@ export function GarmentDetailDialog({
                 </div>
               )}
 
+              {/* Replace Photo Row */}
+              <div className="mt-3 w-full max-w-[220px]">
+                <p className="text-[11px] font-medium text-[var(--muted)] mb-1.5 text-center">
+                  Cambiar foto
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => cameraInputRef.current?.click()}
+                    disabled={isPhotoBusy}
+                    className="pressable hover-surface h-8 px-2.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Camera className="w-3.5 h-3.5" strokeWidth={1.6} />
+                    <span>Cámara</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => galleryInputRef.current?.click()}
+                    disabled={isPhotoBusy}
+                    className="pressable hover-surface h-8 px-2.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Upload className="w-3.5 h-3.5" strokeWidth={1.6} />
+                    <span>Galería</span>
+                  </button>
+                </div>
+              </div>
+
               {isRealPhoto && (
-                <div className="mt-3 flex flex-col items-center gap-1.5 w-full max-w-[220px]">
+                <div className="mt-2.5 flex flex-col items-center gap-2 w-full max-w-[220px]">
                   <button
                     type="button"
                     onClick={handleStudioExisting}
-                    disabled={isStudioLoading || isCutting}
+                    disabled={isPhotoBusy}
                     className="pressable hover-surface w-full h-8 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <Sparkles
@@ -328,20 +714,63 @@ export function GarmentDetailDialog({
                     </span>
                   </button>
 
-                  {!draft.bgRemoved && (
+                  <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5">
                     <button
                       type="button"
-                      onClick={handleCutoutExisting}
-                      disabled={isCutting || isStudioLoading}
+                      onClick={handleRotatePhoto}
+                      disabled={isPhotoBusy}
                       className="pressable text-[12px] font-medium text-[var(--muted)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     >
-                      <Scissors className="w-3.5 h-3.5" strokeWidth={1.6} />
-                      <span className="num">
-                        {isCutting ? `Recortando ${cutPct}%` : "Solo quitar fondo"}
-                      </span>
+                      <RotateCw className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      <span>Girar 90°</span>
+                    </button>
+
+                    {(!draft.bgRemoved || draft.studioEnhanced) && (
+                      <button
+                        type="button"
+                        onClick={handleCutoutExisting}
+                        disabled={isPhotoBusy}
+                        className="pressable text-[12px] font-medium text-[var(--muted)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Scissors className="w-3.5 h-3.5" strokeWidth={1.6} />
+                        <span className="num">
+                          {isCutting ? `Recortando ${cutPct}%` : "Quitar fondo"}
+                        </span>
+                      </button>
+                    )}
+
+                    {canUseAi && (
+                      <button
+                        type="button"
+                        onClick={handleReanalyzeWithAi}
+                        disabled={isPhotoBusy || isReanalyzing}
+                        className="pressable text-[12px] font-medium text-[var(--muted)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Wand2 className="w-3.5 h-3.5" strokeWidth={1.6} />
+                        <span>
+                          {isReanalyzing ? "Analizando..." : "Re-analizar IA"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  {hasBothVersions && showOriginal && (
+                    <button
+                      type="button"
+                      onClick={handleUseOriginal}
+                      disabled={isPhotoBusy}
+                      className="pressable hover-surface w-full h-8 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] cursor-pointer disabled:opacity-50"
+                    >
+                      Usar original en el armario
                     </button>
                   )}
                 </div>
+              )}
+
+              {aiRefreshNotice && (
+                <p className="mt-2 text-[12px] text-[var(--muted)] text-center">
+                  {aiRefreshNotice}
+                </p>
               )}
 
               {cutError && (

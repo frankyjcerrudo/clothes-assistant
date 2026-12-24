@@ -12,6 +12,14 @@ export interface DominantColor {
   name: string;
 }
 
+export function isAcceptedImageFile(file: File): boolean {
+  if (file.type.startsWith("image/")) return true;
+  if (!file.type) {
+    return /\.(jpe?g|png|webp|heic|heif|avif|gif)$/i.test(file.name);
+  }
+  return false;
+}
+
 async function loadImageSource(
   blob: Blob
 ): Promise<{
@@ -90,43 +98,123 @@ export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
   return response.blob();
 }
 
-export async function rasterizeToPngDataUrl(
-  imageUrl: string,
-  maxDim = 1024
-): Promise<string> {
+async function loadImageUrlSource(imageUrl: string): Promise<{
+  source: ImageBitmap | HTMLImageElement;
+  width: number;
+  height: number;
+  cleanup: () => void;
+}> {
   const isSvg = imageUrl.startsWith("data:image/svg+xml");
+
+  if (!isSvg) {
+    try {
+      const response = await fetch(imageUrl, { mode: "cors" });
+      if (response.ok) {
+        const blob = await response.blob();
+        return await loadImageSource(blob);
+      }
+    } catch {
+      // Fallback to HTMLImageElement below
+    }
+  }
 
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const el = new Image();
-    el.crossOrigin = "anonymous";
+    if (!imageUrl.startsWith("data:")) {
+      el.crossOrigin = "anonymous";
+    }
     el.onload = () => resolve(el);
     el.onerror = () =>
       reject(new Error("No se pudo preparar la imagen para la IA."));
     el.src = imageUrl;
   });
 
-  const width = img.naturalWidth || 512;
-  const height = img.naturalHeight || 640;
-  const scale = Math.min(1, maxDim / Math.max(width, height));
-  const targetW = Math.max(1, Math.round(width * scale));
-  const targetH = Math.max(1, Math.round(height * scale));
+  return {
+    source: img,
+    width: img.naturalWidth || 512,
+    height: img.naturalHeight || 640,
+    cleanup: () => {},
+  };
+}
 
-  const canvas = document.createElement("canvas");
-  canvas.width = targetW;
-  canvas.height = targetH;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    throw new Error("No se pudo inicializar el lienzo.");
+export async function rasterizeToPngDataUrl(
+  imageUrl: string,
+  maxDim = 1024
+): Promise<string> {
+  const isSvg = imageUrl.startsWith("data:image/svg+xml");
+  const { source, width, height, cleanup } = await loadImageUrlSource(imageUrl);
+
+  try {
+    const scale = Math.min(1, maxDim / Math.max(width, height));
+    const targetW = Math.max(1, Math.round(width * scale));
+    const targetH = Math.max(1, Math.round(height * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("No se pudo inicializar el lienzo.");
+    }
+
+    if (isSvg) {
+      ctx.fillStyle = "#F7F6F3";
+      ctx.fillRect(0, 0, targetW, targetH);
+    }
+
+    ctx.drawImage(source, 0, 0, targetW, targetH);
+    const pngBlob = await canvasToBlob(canvas, "image/png", 0.92);
+    return blobToDataUrl(pngBlob);
+  } finally {
+    cleanup();
   }
+}
 
-  if (isSvg) {
-    ctx.fillStyle = "#F7F6F3";
-    ctx.fillRect(0, 0, targetW, targetH);
+export async function rotateImageDataUrl(
+  imageUrl: string,
+  degrees: 90 | 180 | 270 = 90,
+  preserveAlpha = false,
+  maxDim = 1280
+): Promise<string> {
+  const { source, width, height, cleanup } = await loadImageUrlSource(imageUrl);
+
+  try {
+    const scale = Math.min(1, maxDim / Math.max(width, height));
+    const srcW = Math.max(1, Math.round(width * scale));
+    const srcH = Math.max(1, Math.round(height * scale));
+    const swapAxes = degrees === 90 || degrees === 270;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = swapAxes ? srcH : srcW;
+    canvas.height = swapAxes ? srcW : srcH;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("No se pudo inicializar el lienzo.");
+    }
+
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate((degrees * Math.PI) / 180);
+    ctx.drawImage(source, -srcW / 2, -srcH / 2, srcW, srcH);
+
+    let blob: Blob;
+    if (preserveAlpha) {
+      blob = await canvasToBlob(canvas, "image/png", 0.92);
+    } else {
+      try {
+        blob = await canvasToBlob(canvas, "image/webp", 0.92);
+        if (blob.type !== "image/webp") {
+          blob = await canvasToBlob(canvas, "image/jpeg", 0.92);
+        }
+      } catch {
+        blob = await canvasToBlob(canvas, "image/jpeg", 0.92);
+      }
+    }
+
+    return blobToDataUrl(blob);
+  } finally {
+    cleanup();
   }
-
-  ctx.drawImage(img, 0, 0, targetW, targetH);
-  const pngBlob = await canvasToBlob(canvas, "image/png", 0.92);
-  return blobToDataUrl(pngBlob);
 }
 
 export async function normalizeAndCompressImage(

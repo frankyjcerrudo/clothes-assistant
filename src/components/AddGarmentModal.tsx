@@ -22,6 +22,7 @@ import {
 } from "@/types/wardrobe";
 import {
   extractDominantColor,
+  isAcceptedImageFile,
   normalizeAndCompressImage,
   rasterizeToPngDataUrl,
   removeGarmentBackground,
@@ -33,14 +34,6 @@ import {
 import { useWardrobe } from "./WardrobeProvider";
 
 type PhotoMode = "studio" | "cutout" | "original";
-
-function isAcceptedImageFile(file: File): boolean {
-  if (file.type.startsWith("image/")) return true;
-  if (!file.type) {
-    return /\.(jpe?g|png|webp|heic|heif|avif|gif)$/i.test(file.name);
-  }
-  return false;
-}
 
 export function AddGarmentModal() {
   const {

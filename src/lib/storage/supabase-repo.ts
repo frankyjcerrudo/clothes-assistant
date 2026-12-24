@@ -369,28 +369,30 @@ export async function saveCloudGarment(
   garment: Garment
 ): Promise<Garment> {
   const supabase = getSupabaseBrowserClient();
-  let imagePath = garment.imageStoragePath ?? "";
+  const oldImagePath = garment.imageStoragePath ?? null;
+  const oldOriginalPath = garment.originalStoragePath ?? null;
+  let imagePath = oldImagePath ?? "";
   let imageUrl = garment.imageUrl;
 
   if (garment.imageUrl.startsWith("data:")) {
     imagePath = await uploadDataUrlToStorage(
       householdId,
       "garments",
-      garment.id,
+      `${garment.id}-${Date.now()}`,
       garment.imageUrl
     );
     const signedMap = await createSignedUrlMap([imagePath]);
     imageUrl = signedMap.get(imagePath) ?? garment.imageUrl;
   }
 
-  let originalPath = garment.originalStoragePath ?? null;
+  let originalPath = oldOriginalPath;
   let originalUrl = garment.originalImageUrl;
 
   if (garment.originalImageUrl?.startsWith("data:")) {
     originalPath = await uploadDataUrlToStorage(
       householdId,
       "garments",
-      `${garment.id}-orig`,
+      `${garment.id}-orig-${Date.now()}`,
       garment.originalImageUrl
     );
     const signedMap = await createSignedUrlMap([originalPath]);
@@ -423,6 +425,22 @@ export async function saveCloudGarment(
 
   if (error) {
     throw new Error(error.message);
+  }
+
+  const stalePaths = Array.from(
+    new Set(
+      [oldImagePath, oldOriginalPath].filter(
+        (p): p is string =>
+          Boolean(p) && p !== imagePath && p !== originalPath
+      )
+    )
+  );
+  if (stalePaths.length > 0) {
+    try {
+      await supabase.storage.from(STORAGE_BUCKET).remove(stalePaths);
+    } catch {
+      // Best-effort cleanup; do not fail the save if removal fails
+    }
   }
 
   return {

@@ -73,7 +73,7 @@ interface WardrobeContextValue {
   closeAddModal: () => void;
   addGarment: (garment: Garment) => Promise<void>;
   toggleFavorite: (garmentId: string) => Promise<void>;
-  updateGarment: (garment: Garment) => Promise<void>;
+  updateGarment: (garment: Garment) => Promise<Garment>;
   deleteGarment: (garmentId: string) => Promise<void>;
   addOutfit: (outfit: Outfit) => Promise<void>;
   updateOutfit: (outfit: Outfit) => Promise<void>;
@@ -497,7 +497,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateGarment = useCallback(
-    async (updated: Garment) => {
+    async (updated: Garment): Promise<Garment> => {
       setGarments((prev) =>
         prev.map((item) => (item.id === updated.id ? updated : item))
       );
@@ -508,14 +508,15 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
           setGarments((prev) =>
             prev.map((item) => (item.id === updated.id ? saved : item))
           );
+          return saved;
         } catch (err) {
           notify(
             err instanceof Error
               ? err.message
               : "No se pudo guardar el cambio en la nube."
           );
+          return updated;
         }
-        return;
       }
 
       try {
@@ -529,6 +530,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
       } catch {
         notify("No se pudo guardar el cambio en el navegador.");
       }
+      return updated;
     },
     [household, notify, storageMode]
   );
