@@ -1,0 +1,397 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import { Check, Heart, Trash2, X } from "lucide-react";
+import {
+  CATEGORY_LABELS,
+  CATEGORY_ORDER,
+  MEMBER_TONE_STYLES,
+  SEASON_LABELS,
+  SEASON_ORDER,
+  STATUS_LABELS,
+  type Garment,
+  type GarmentCategory,
+  type GarmentStatus,
+  type Season,
+  type WardrobeMember,
+} from "@/types/wardrobe";
+
+interface GarmentDetailDialogProps {
+  garment: Garment | null;
+  members: WardrobeMember[];
+  onClose: () => void;
+  onSave: (garment: Garment) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+}
+
+export function GarmentDetailDialog({
+  garment,
+  members,
+  onClose,
+  onSave,
+  onDelete,
+}: GarmentDetailDialogProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const [draft, setDraft] = useState<Garment | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (garment) {
+      setDraft(garment);
+      setConfirmDelete(false);
+      setSavedNotice(false);
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [garment]);
+
+  const handleBackdropClick = (e: React.MouseEvent<HTMLDialogElement>) => {
+    if (e.target === dialogRef.current) {
+      onClose();
+    }
+  };
+
+  const toggleSeason = (season: Season) => {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const exists = prev.seasons.includes(season);
+      const next = exists
+        ? prev.seasons.filter((s) => s !== season)
+        : [...prev.seasons, season];
+      return { ...prev, seasons: next.length > 0 ? next : [season] };
+    });
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draft) return;
+    await onSave({
+      ...draft,
+      name: draft.name.trim() || "Prenda sin título",
+      notes: draft.notes?.trim() || "",
+    });
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 1800);
+  };
+
+  const handleDelete = async () => {
+    if (!draft) return;
+    await onDelete(draft.id);
+    onClose();
+  };
+
+  const owner = draft
+    ? members.find((m) => m.id === draft.ownerId)
+    : undefined;
+  const ownerTone = owner ? MEMBER_TONE_STYLES[owner.tone] : null;
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="wardrobe-dialog"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={handleBackdropClick}
+      aria-labelledby="garment-dialog-title"
+    >
+      {draft && (
+        <div className="flex flex-col max-h-[92dvh] sm:max-h-[min(88dvh,760px)]">
+          {/* Header */}
+          <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-[var(--border)] bg-[var(--surface)] shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h2
+                id="garment-dialog-title"
+                className="text-[15px] font-semibold text-[var(--text)] truncate"
+              >
+                Detalle de prenda
+              </h2>
+              {owner && ownerTone && (
+                <span
+                  className="text-[11px] font-medium px-2 py-0.5 rounded-[4px] shrink-0"
+                  style={{ backgroundColor: ownerTone.bg, color: ownerTone.ink }}
+                >
+                  {owner.name}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  setDraft((prev) =>
+                    prev ? { ...prev, isFavorite: !prev.isFavorite } : prev
+                  )
+                }
+                aria-label={
+                  draft.isFavorite ? "Quitar de favoritas" : "Marcar favorita"
+                }
+                className="pressable hover-surface w-9 h-9 rounded-[6px] border border-[var(--border)] flex items-center justify-center cursor-pointer"
+              >
+                <Heart
+                  className="w-4 h-4"
+                  strokeWidth={1.6}
+                  fill={draft.isFavorite ? "var(--accent)" : "none"}
+                  stroke={draft.isFavorite ? "var(--accent)" : "var(--muted)"}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Cerrar"
+                className="pressable hover-surface w-9 h-9 rounded-[6px] border border-[var(--border)] flex items-center justify-center cursor-pointer text-[var(--muted)]"
+              >
+                <X className="w-4 h-4" strokeWidth={1.6} />
+              </button>
+            </div>
+          </div>
+
+          {/* Body */}
+          <form
+            onSubmit={handleSave}
+            className="overflow-y-auto overscroll-contain flex-1 grid grid-cols-1 md:grid-cols-[280px_1fr]"
+          >
+            {/* Preview Pedestal */}
+            <div className="bg-[var(--raised)] p-6 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-[var(--border)]">
+              <div className="w-full max-w-[220px] aspect-[4/5] flex items-center justify-center">
+                <img
+                  src={draft.imageUrl}
+                  alt={draft.name}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[12px] text-[var(--muted)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full border border-[var(--control)] shrink-0"
+                    style={{ backgroundColor: draft.primaryColorHex }}
+                  />
+                  {draft.primaryColor}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>{draft.material}</span>
+              </div>
+            </div>
+
+            {/* Editable Fields */}
+            <div className="p-5 flex flex-col gap-4 bg-[var(--surface)]">
+              <div>
+                <label
+                  htmlFor="g-name"
+                  className="block text-[12px] font-medium text-[var(--muted)] mb-1.5"
+                >
+                  Nombre
+                </label>
+                <input
+                  id="g-name"
+                  type="text"
+                  value={draft.name}
+                  onChange={(e) =>
+                    setDraft((prev) =>
+                      prev ? { ...prev, name: e.target.value } : prev
+                    )
+                  }
+                  className="w-full h-10 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[14px] text-[var(--text)]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label
+                    htmlFor="g-category"
+                    className="block text-[12px] font-medium text-[var(--muted)] mb-1.5"
+                  >
+                    Categoría
+                  </label>
+                  <select
+                    id="g-category"
+                    value={draft.category}
+                    onChange={(e) =>
+                      setDraft((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              category: e.target.value as GarmentCategory,
+                            }
+                          : prev
+                      )
+                    }
+                    className="w-full h-10 px-2.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[14px] text-[var(--text)]"
+                  >
+                    {CATEGORY_ORDER.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {CATEGORY_LABELS[cat]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="g-status"
+                    className="block text-[12px] font-medium text-[var(--muted)] mb-1.5"
+                  >
+                    Estado
+                  </label>
+                  <select
+                    id="g-status"
+                    value={draft.status}
+                    onChange={(e) =>
+                      setDraft((prev) =>
+                        prev
+                          ? { ...prev, status: e.target.value as GarmentStatus }
+                          : prev
+                      )
+                    }
+                    className="w-full h-10 px-2.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[14px] text-[var(--text)]"
+                  >
+                    <option value="active">{STATUS_LABELS.active}</option>
+                    <option value="laundry">{STATUS_LABELS.laundry}</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="g-owner"
+                  className="block text-[12px] font-medium text-[var(--muted)] mb-1.5"
+                >
+                  Pertenece a
+                </label>
+                <div
+                  id="g-owner"
+                  className="inline-flex rounded-[6px] border border-[var(--control)] p-0.5 bg-[var(--raised)]"
+                >
+                  {members.map((member) => {
+                    const selected = draft.ownerId === member.id;
+                    return (
+                      <button
+                        key={member.id}
+                        type="button"
+                        onClick={() =>
+                          setDraft((prev) =>
+                            prev ? { ...prev, ownerId: member.id } : prev
+                          )
+                        }
+                        className={`pressable h-8 px-3.5 rounded-[4px] text-[13px] cursor-pointer ${
+                          selected
+                            ? "bg-[var(--surface)] text-[var(--text)] font-medium border border-[var(--border)]"
+                            : "text-[var(--muted)] border border-transparent"
+                        }`}
+                      >
+                        {member.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <p className="text-[12px] font-medium text-[var(--muted)] mb-1.5">
+                  Temporadas
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {SEASON_ORDER.map((season) => {
+                    const active = draft.seasons.includes(season);
+                    return (
+                      <button
+                        key={season}
+                        type="button"
+                        onClick={() => toggleSeason(season)}
+                        className={`pressable h-8 px-3 rounded-[6px] text-[12px] font-medium border cursor-pointer ${
+                          active
+                            ? "bg-[var(--primary)] text-[var(--primary-ink)] border-[var(--primary)]"
+                            : "bg-[var(--surface)] text-[var(--muted)] border-[var(--control)]"
+                        }`}
+                      >
+                        {SEASON_LABELS[season]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="g-notes"
+                  className="block text-[12px] font-medium text-[var(--muted)] mb-1.5"
+                >
+                  Notas
+                </label>
+                <textarea
+                  id="g-notes"
+                  rows={2}
+                  value={draft.notes ?? ""}
+                  onChange={(e) =>
+                    setDraft((prev) =>
+                      prev ? { ...prev, notes: e.target.value } : prev
+                    )
+                  }
+                  placeholder="Corte, tejido o con qué te gusta combinarla..."
+                  className="w-full px-3 py-2 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[14px] text-[var(--text)] resize-none placeholder:text-[var(--faint)]"
+                />
+              </div>
+
+              {/* Footer Actions */}
+              <div className="pt-3 mt-1 border-t border-[var(--rule)] flex flex-wrap items-center justify-between gap-2.5">
+                {!confirmDelete ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="pressable hover-danger h-9 px-3 rounded-[6px] text-[13px] font-medium text-[var(--negative)] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" strokeWidth={1.6} />
+                    <span>Eliminar</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[12px] text-[var(--negative)] font-medium">
+                      ¿Eliminar esta prenda?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDelete}
+                      className="pressable h-8 px-3 rounded-[6px] bg-[var(--negative)] text-white text-[12px] font-medium cursor-pointer"
+                    >
+                      Confirmar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      className="pressable h-8 px-2.5 rounded-[6px] text-[12px] text-[var(--muted)] cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  className="pressable hover-primary h-9 px-4 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[13px] font-medium flex items-center gap-1.5 cursor-pointer"
+                >
+                  {savedNotice ? (
+                    <>
+                      <Check className="w-4 h-4" strokeWidth={1.8} />
+                      <span>Guardado</span>
+                    </>
+                  ) : (
+                    <span>Guardar cambios</span>
+                  )}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+    </dialog>
+  );
+}

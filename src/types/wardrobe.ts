@@ -1,0 +1,83 @@
+export type GarmentCategory =
+  | "tops"
+  | "bottoms"
+  | "full_body"
+  | "outerwear"
+  | "shoes"
+  | "accessories";
+
+export type Season = "spring" | "summer" | "autumn" | "winter";
+
+export type GarmentStatus = "active" | "laundry" | "archived";
+
+export type MemberTone = "sage" | "clay";
+
+export interface WardrobeMember {
+  id: string;
+  name: string;
+  tone: MemberTone;
+  styleNotes: string;
+  createdAt: string;
+}
+
+export interface Garment {
+  id: string;
+  ownerId: string;
+  name: string;
+  category: GarmentCategory;
+  subcategory: string;
+  primaryColor: string;
+  primaryColorHex: string;
+  seasons: Season[];
+  styles: string[];
+  formality: number;
+  material: string;
+  brand?: string;
+  notes?: string;
+  imageUrl: string;
+  bgRemoved: boolean;
+  isFavorite: boolean;
+  status: GarmentStatus;
+  createdAt: string;
+}
+
+export const CATEGORY_LABELS: Record<GarmentCategory, string> = {
+  tops: "Parte de arriba",
+  bottoms: "Parte de abajo",
+  full_body: "Cuerpo entero",
+  outerwear: "Abrigos",
+  shoes: "Calzado",
+  accessories: "Accesorios",
+};
+
+export const CATEGORY_ORDER: GarmentCategory[] = [
+  "tops",
+  "bottoms",
+  "full_body",
+  "outerwear",
+  "shoes",
+  "accessories",
+];
+
+export const SEASON_LABELS: Record<Season, string> = {
+  spring: "Primavera",
+  summer: "Verano",
+  autumn: "Otoño",
+  winter: "Invierno",
+};
+
+export const SEASON_ORDER: Season[] = ["spring", "summer", "autumn", "winter"];
+
+export const STATUS_LABELS: Record<GarmentStatus, string> = {
+  active: "Disponible",
+  laundry: "En lavandería",
+  archived: "Archivada",
+};
+
+export const MEMBER_TONE_STYLES: Record<
+  MemberTone,
+  { bg: string; ink: string }
+> = {
+  sage: { bg: "var(--member-1-bg)", ink: "var(--member-1-ink)" },
+  clay: { bg: "var(--member-2-bg)", ink: "var(--member-2-ink)" },
+};
