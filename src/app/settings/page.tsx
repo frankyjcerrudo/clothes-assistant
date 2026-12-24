@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Check, RotateCcw, Trash2 } from "lucide-react";
+import { Check, RefreshCw, RotateCcw, Trash2, Upload } from "lucide-react";
 import { MEMBER_TONE_STYLES, type WardrobeMember } from "@/types/wardrobe";
+import { normalizeAndCompressImage } from "@/lib/image/process";
 import { useWardrobe } from "@/components/WardrobeProvider";
 
 const ROADMAP = [
@@ -27,8 +28,8 @@ const ROADMAP = [
   {
     phase: "Fase 4",
     title: "IA con Gemini: auto-etiquetado, estilista y probador visual",
-    status: "Pendiente",
-    done: false,
+    status: "Hecho",
+    done: true,
   },
   {
     phase: "Fase 5",
@@ -45,9 +46,20 @@ const ROADMAP = [
 ] as const;
 
 export default function SettingsPage() {
-  const { members, garments, updateMember, clearDemo, resetDemo } = useWardrobe();
+  const {
+    members,
+    garments,
+    geminiConfigured,
+    healthChecked,
+    updateMember,
+    clearDemo,
+    resetDemo,
+    refreshHealth,
+    notify,
+  } = useWardrobe();
   const [drafts, setDrafts] = useState<WardrobeMember[]>(members);
   const [savedId, setSavedId] = useState<string | null>(null);
+  const [checkingHealth, setCheckingHealth] = useState(false);
 
   const hasDemoGarments = garments.some(
     (g) => g.isDemo === true || g.id.startsWith("g-m1-") || g.id.startsWith("g-m2-")
@@ -67,6 +79,34 @@ export default function SettingsPage() {
     );
   };
 
+  const handlePhotoUpload = async (member: WardrobeMember, file: File) => {
+    if (!file.type.startsWith("image/")) {
+      notify("Selecciona una imagen válida.");
+      return;
+    }
+    try {
+      const processed = await normalizeAndCompressImage(file, 1024);
+      const updated: WardrobeMember = {
+        ...member,
+        tryOnPhotoUrl: processed.dataUrl,
+      };
+      setDrafts((prev) =>
+        prev.map((m) => (m.id === member.id ? updated : m))
+      );
+      await updateMember(updated);
+      notify(`Foto de probador guardada para ${member.name}.`);
+    } catch {
+      notify("No se pudo procesar la foto.");
+    }
+  };
+
+  const handleRemovePhoto = async (member: WardrobeMember) => {
+    const updated: WardrobeMember = { ...member, tryOnPhotoUrl: undefined };
+    setDrafts((prev) => prev.map((m) => (m.id === member.id ? updated : m)));
+    await updateMember(updated);
+    notify(`Foto de probador eliminada para ${member.name}.`);
+  };
+
   const handleSave = async (member: WardrobeMember) => {
     const clean: WardrobeMember = {
       ...member,
@@ -80,6 +120,12 @@ export default function SettingsPage() {
     }, 1800);
   };
 
+  const handleRecheck = async () => {
+    setCheckingHealth(true);
+    await refreshHealth();
+    setCheckingHealth(false);
+  };
+
   return (
     <div className="flex flex-col gap-6 max-w-[820px]">
       <div>
@@ -87,10 +133,48 @@ export default function SettingsPage() {
           Ajustes
         </h1>
         <p className="mt-1 text-[14px] text-[var(--muted)]">
-          Personaliza los dos perfiles del armario y revisa el estado de las
-          fases.
+          Personaliza los dos perfiles, la conexión con Gemini IA y el estado de
+          las fases.
         </p>
       </div>
+
+      {/* Gemini Status */}
+      <section className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-[16px] font-semibold text-[var(--text)]">
+              Conexión con Google Gemini IA
+            </h2>
+            {healthChecked && (
+              <span
+                className={`text-[11px] font-medium px-2 py-0.5 rounded-[4px] ${
+                  geminiConfigured
+                    ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                    : "bg-[#fffbeb] text-[#73510d] border border-[#e5d9b8]"
+                }`}
+              >
+                {geminiConfigured ? "Conectado" : "Falta API key"}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleRecheck()}
+            disabled={checkingHealth}
+            className="pressable hover-surface h-8 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.6} />
+            <span>{checkingHealth ? "Comprobando..." : "Comprobar"}</span>
+          </button>
+        </div>
+
+        <p className="text-[13px] leading-[1.5] text-[var(--muted)]">
+          {geminiConfigured
+            ? "Auto-etiquetado, estilista con tendencias (Google Search) y generación de vistas visuales están activos en el servidor."
+            : "Crea el archivo c:/Repos/clothes-assistant/.env.local con la línea GEMINI_API_KEY=tu_clave y reinicia npm run dev. Puedes usar una API key de la misma cuenta de facturación de Google AI Studio que ya usas en Sabory."}
+        </p>
+      </section>
 
       {/* Partner Profiles */}
       <section className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
@@ -98,8 +182,8 @@ export default function SettingsPage() {
           Perfiles de la pareja
         </h2>
         <p className="text-[13px] text-[var(--muted)] mt-1 mb-5">
-          Estos nombres aparecen en el selector de armario y servirán luego para
-          orientar las recomendaciones del estilista.
+          Los nombres y notas de estilo guían al estilista IA. La foto de cuerpo
+          entero es opcional y solo se usa para el probador virtual.
         </p>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -159,6 +243,59 @@ export default function SettingsPage() {
                     }
                     className="w-full px-3 py-2 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[14px] text-[var(--text)] resize-none"
                   />
+                </div>
+
+                {/* Try-on Photo */}
+                <div>
+                  <p className="text-[12px] font-medium text-[var(--muted)] mb-1.5">
+                    Foto para probador virtual (opcional)
+                  </p>
+                  {member.tryOnPhotoUrl ? (
+                    <div className="flex items-center gap-3 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] p-2">
+                      <img
+                        src={member.tryOnPhotoUrl}
+                        alt={`Foto de referencia de ${member.name}`}
+                        className="w-12 h-16 rounded-[4px] object-cover bg-[var(--raised)] shrink-0"
+                      />
+                      <div className="flex flex-col gap-1 min-w-0">
+                        <label className="text-[12px] font-medium text-[var(--text)] underline underline-offset-2 cursor-pointer">
+                          Cambiar foto
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) void handlePhotoUpload(member, file);
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => void handleRemovePhoto(member)}
+                          className="text-left text-[12px] text-[var(--negative)] cursor-pointer"
+                        >
+                          Quitar foto
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <label className="pressable hover-surface h-9 px-3 rounded-[6px] border border-dashed border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--muted)] inline-flex items-center gap-1.5 cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      <span>Subir foto de cuerpo entero</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void handlePhotoUpload(member, file);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                  )}
                 </div>
 
                 <div className="pt-1 flex justify-end">

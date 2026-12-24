@@ -90,6 +90,45 @@ export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
   return response.blob();
 }
 
+export async function rasterizeToPngDataUrl(
+  imageUrl: string,
+  maxDim = 1024
+): Promise<string> {
+  const isSvg = imageUrl.startsWith("data:image/svg+xml");
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.crossOrigin = "anonymous";
+    el.onload = () => resolve(el);
+    el.onerror = () =>
+      reject(new Error("No se pudo preparar la imagen para la IA."));
+    el.src = imageUrl;
+  });
+
+  const width = img.naturalWidth || 512;
+  const height = img.naturalHeight || 640;
+  const scale = Math.min(1, maxDim / Math.max(width, height));
+  const targetW = Math.max(1, Math.round(width * scale));
+  const targetH = Math.max(1, Math.round(height * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("No se pudo inicializar el lienzo.");
+  }
+
+  if (isSvg) {
+    ctx.fillStyle = "#F7F6F3";
+    ctx.fillRect(0, 0, targetW, targetH);
+  }
+
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+  const pngBlob = await canvasToBlob(canvas, "image/png", 0.92);
+  return blobToDataUrl(pngBlob);
+}
+
 export async function normalizeAndCompressImage(
   file: File,
   maxDim = 1280

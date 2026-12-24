@@ -180,7 +180,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             Clothes Assistant
           </p>
           <p className="text-[11px] text-[var(--faint)] mt-0.5">
-            Modo local · Fase 3
+            Modo local · Fase 4
           </p>
         </div>
       </aside>

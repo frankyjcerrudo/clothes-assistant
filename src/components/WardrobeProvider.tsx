@@ -8,15 +8,17 @@ import React, {
   useRef,
   useState,
 } from "react";
-import type { Garment, WardrobeMember } from "@/types/wardrobe";
+import type { Garment, Outfit, WardrobeMember } from "@/types/wardrobe";
 import { DEMO_GARMENTS, DEMO_MEMBERS } from "@/lib/storage/demo-data";
 import {
   clearDemoGarments,
   deleteGarmentById,
+  deleteOutfitById,
   loadWardrobeState,
   resetToDemoData,
   saveGarment,
   saveMember,
+  saveOutfit,
 } from "@/lib/storage/indexeddb";
 
 interface ToastMessage {
@@ -27,9 +29,12 @@ interface ToastMessage {
 interface WardrobeContextValue {
   members: WardrobeMember[];
   garments: Garment[];
+  outfits: Outfit[];
   activeScope: "all" | string;
   isLoading: boolean;
   isAddModalOpen: boolean;
+  geminiConfigured: boolean;
+  healthChecked: boolean;
   setActiveScope: (scope: "all" | string) => void;
   openAddModal: () => void;
   closeAddModal: () => void;
@@ -37,9 +42,14 @@ interface WardrobeContextValue {
   toggleFavorite: (garmentId: string) => Promise<void>;
   updateGarment: (garment: Garment) => Promise<void>;
   deleteGarment: (garmentId: string) => Promise<void>;
+  addOutfit: (outfit: Outfit) => Promise<void>;
+  updateOutfit: (outfit: Outfit) => Promise<void>;
+  deleteOutfit: (outfitId: string) => Promise<void>;
+  toggleOutfitFavorite: (outfitId: string) => Promise<void>;
   updateMember: (member: WardrobeMember) => Promise<void>;
   clearDemo: () => Promise<void>;
   resetDemo: () => Promise<void>;
+  refreshHealth: () => Promise<void>;
   notify: (text: string) => void;
 }
 
@@ -48,9 +58,12 @@ const WardrobeContext = createContext<WardrobeContextValue | null>(null);
 export function WardrobeProvider({ children }: { children: React.ReactNode }) {
   const [members, setMembers] = useState<WardrobeMember[]>(DEMO_MEMBERS);
   const [garments, setGarments] = useState<Garment[]>(DEMO_GARMENTS);
+  const [outfits, setOutfits] = useState<Outfit[]>([]);
   const [activeScope, setActiveScope] = useState<"all" | string>("all");
   const [isLoading, setIsLoading] = useState(true);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [geminiConfigured, setGeminiConfigured] = useState(false);
+  const [healthChecked, setHealthChecked] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -65,6 +78,19 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
     }, 3200);
   }, []);
 
+  const refreshHealth = useCallback(async () => {
+    try {
+      const res = await fetch("/api/health", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { geminiConfigured?: boolean };
+      setGeminiConfigured(Boolean(data.geminiConfigured));
+    } catch {
+      setGeminiConfigured(false);
+    } finally {
+      setHealthChecked(true);
+    }
+  }, []);
+
   useEffect(() => {
     let mounted = true;
     loadWardrobeState()
@@ -72,15 +98,19 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         if (!mounted) return;
         setMembers(state.members);
         setGarments(state.garments);
+        setOutfits(state.outfits);
       })
       .catch(() => {
         if (!mounted) return;
         setMembers(DEMO_MEMBERS);
         setGarments(DEMO_GARMENTS);
+        setOutfits([]);
       })
       .finally(() => {
         if (mounted) setIsLoading(false);
       });
+
+    void refreshHealth();
 
     return () => {
       mounted = false;
@@ -88,7 +118,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         window.clearTimeout(toastTimerRef.current);
       }
     };
-  }, []);
+  }, [refreshHealth]);
 
   const openAddModal = useCallback(() => setIsAddModalOpen(true), []);
   const closeAddModal = useCallback(() => setIsAddModalOpen(false), []);
@@ -151,6 +181,56 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
     [garments, notify]
   );
 
+  const addOutfit = useCallback(
+    async (outfit: Outfit) => {
+      setOutfits((prev) => [outfit, ...prev]);
+      try {
+        await saveOutfit(outfit);
+        notify(`Outfit guardado: ${outfit.name}`);
+      } catch {
+        notify("No se pudo guardar el outfit en el navegador.");
+      }
+    },
+    [notify]
+  );
+
+  const updateOutfit = useCallback(
+    async (updated: Outfit) => {
+      setOutfits((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item))
+      );
+      try {
+        await saveOutfit(updated);
+      } catch {
+        notify("No se pudo actualizar el outfit.");
+      }
+    },
+    [notify]
+  );
+
+  const deleteOutfit = useCallback(
+    async (outfitId: string) => {
+      const removed = outfits.find((o) => o.id === outfitId);
+      setOutfits((prev) => prev.filter((item) => item.id !== outfitId));
+      try {
+        await deleteOutfitById(outfitId);
+        if (removed) notify(`Outfit eliminado: ${removed.name}`);
+      } catch {
+        notify("No se pudo eliminar el outfit.");
+      }
+    },
+    [outfits, notify]
+  );
+
+  const toggleOutfitFavorite = useCallback(
+    async (outfitId: string) => {
+      const target = outfits.find((o) => o.id === outfitId);
+      if (!target) return;
+      await updateOutfit({ ...target, isFavorite: !target.isFavorite });
+    },
+    [outfits, updateOutfit]
+  );
+
   const updateMember = useCallback(
     async (updated: WardrobeMember) => {
       setMembers((prev) =>
@@ -192,9 +272,12 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
       value={{
         members,
         garments,
+        outfits,
         activeScope,
         isLoading,
         isAddModalOpen,
+        geminiConfigured,
+        healthChecked,
         setActiveScope,
         openAddModal,
         closeAddModal,
@@ -202,9 +285,14 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         toggleFavorite,
         updateGarment,
         deleteGarment,
+        addOutfit,
+        updateOutfit,
+        deleteOutfit,
+        toggleOutfitFavorite,
         updateMember,
         clearDemo,
         resetDemo,
+        refreshHealth,
         notify,
       }}
     >

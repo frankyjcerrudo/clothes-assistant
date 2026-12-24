@@ -6,21 +6,25 @@ import {
   Check,
   Image as ImageIcon,
   Scissors,
+  Sparkles,
   Upload,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import {
   CATEGORY_LABELS,
   CATEGORY_ORDER,
   SEASON_LABELS,
   SEASON_ORDER,
   type Garment,
+  type GarmentAnalysis,
   type GarmentCategory,
   type Season,
 } from "@/types/wardrobe";
 import {
   extractDominantColor,
   normalizeAndCompressImage,
+  rasterizeToPngDataUrl,
   removeGarmentBackground,
 } from "@/lib/image/process";
 import { useWardrobe } from "./WardrobeProvider";
@@ -30,6 +34,7 @@ export function AddGarmentModal() {
     members,
     activeScope,
     isAddModalOpen,
+    geminiConfigured,
     closeAddModal,
     addGarment,
   } = useWardrobe();
@@ -51,6 +56,12 @@ export function AddGarmentModal() {
   const [progressLabel, setProgressLabel] = useState("");
   const [cutoutError, setCutoutError] = useState<string | null>(null);
 
+  const [autoAnalyze, setAutoAnalyze] = useState(true);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [aiDone, setAiDone] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiMissingKey, setAiMissingKey] = useState(false);
+
   const [ownerId, setOwnerId] = useState<string>("");
   const [name, setName] = useState("");
   const [category, setCategory] = useState<GarmentCategory>("tops");
@@ -58,6 +69,8 @@ export function AddGarmentModal() {
   const [primaryColor, setPrimaryColor] = useState("Gris");
   const [primaryColorHex, setPrimaryColorHex] = useState("#8A857C");
   const [seasons, setSeasons] = useState<Season[]>(["spring", "autumn"]);
+  const [styles, setStyles] = useState<string[]>([]);
+  const [formality, setFormality] = useState(3);
   const [material, setMaterial] = useState("");
   const [brand, setBrand] = useState("");
   const [notes, setNotes] = useState("");
@@ -74,12 +87,18 @@ export function AddGarmentModal() {
     setProgressPct(0);
     setProgressLabel("");
     setCutoutError(null);
+    setIsAnalyzing(false);
+    setAiDone(false);
+    setAiError(null);
+    setAiMissingKey(false);
     setName("");
     setCategory("tops");
     setSubcategory("");
     setPrimaryColor("Gris");
     setPrimaryColorHex("#8A857C");
     setSeasons(["spring", "autumn"]);
+    setStyles([]);
+    setFormality(3);
     setMaterial("");
     setBrand("");
     setNotes("");
@@ -104,6 +123,62 @@ export function AddGarmentModal() {
       dialog.close();
     }
   }, [isAddModalOpen, resetForm]);
+
+  const runGeminiAnalysis = useCallback(
+    async (sourceUrl: string, currentRun: number) => {
+      setIsAnalyzing(true);
+      setAiError(null);
+      setAiMissingKey(false);
+      setAiDone(false);
+
+      try {
+        const pngDataUrl = await rasterizeToPngDataUrl(sourceUrl, 1024);
+        const res = await fetch("/api/ai/analyze-garment", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ imageDataUrl: pngDataUrl }),
+        });
+
+        const data = (await res.json()) as {
+          analysis?: GarmentAnalysis;
+          error?: string;
+          missingApiKey?: boolean;
+        };
+
+        if (runIdRef.current !== currentRun) return;
+
+        if (!res.ok || !data.analysis) {
+          if (data.missingApiKey) {
+            setAiMissingKey(true);
+          } else {
+            setAiError(data.error || "No se pudo analizar la prenda con IA.");
+          }
+          return;
+        }
+
+        const a = data.analysis;
+        setName(a.name);
+        setCategory(a.category);
+        setSubcategory(a.subcategory);
+        setPrimaryColor(a.primaryColor);
+        setPrimaryColorHex(a.primaryColorHex);
+        setSeasons(a.seasons);
+        setStyles(a.styles);
+        setFormality(Math.round(Math.min(5, Math.max(1, a.formality))));
+        setMaterial(a.material);
+        setNotes(a.notes);
+        setAiDone(true);
+      } catch {
+        if (runIdRef.current !== currentRun) return;
+        setAiError("Error de conexión al analizar la prenda con Gemini.");
+      } finally {
+        if (runIdRef.current === currentRun) {
+          setIsAnalyzing(false);
+        }
+      }
+    },
+    []
+  );
 
   const runBackgroundRemoval = useCallback(async (blob: Blob, currentRun: number) => {
     setIsProcessing(true);
@@ -176,15 +251,20 @@ export function AddGarmentModal() {
         setPrimaryColor(initialColor.name);
         setPrimaryColorHex(initialColor.hex);
 
+        const tasks: Promise<void>[] = [];
         if (autoCutout) {
-          await runBackgroundRemoval(processed.blob, currentRun);
+          tasks.push(runBackgroundRemoval(processed.blob, currentRun));
         }
+        if (autoAnalyze && geminiConfigured) {
+          tasks.push(runGeminiAnalysis(processed.dataUrl, currentRun));
+        }
+        await Promise.all(tasks);
       } catch {
         if (runIdRef.current !== currentRun) return;
         setCutoutError("No se pudo procesar esa imagen. Prueba con otra foto.");
       }
     },
-    [autoCutout, name, runBackgroundRemoval]
+    [autoAnalyze, autoCutout, geminiConfigured, name, runBackgroundRemoval, runGeminiAnalysis]
   );
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -236,8 +316,8 @@ export function AddGarmentModal() {
       primaryColor: primaryColor.trim() || "Neutro",
       primaryColorHex,
       seasons: seasons.length > 0 ? seasons : ["spring", "autumn"],
-      styles: [],
-      formality: 3,
+      styles,
+      formality,
       material: material.trim() || "Sin especificar",
       brand: brand.trim() || undefined,
       notes: notes.trim() || undefined,
@@ -453,16 +533,32 @@ export function AddGarmentModal() {
               </div>
             )}
 
-            {/* Auto-cutout toggle */}
-            <label className="flex items-center gap-2 text-[12px] text-[var(--muted)] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={autoCutout}
-                onChange={(e) => setAutoCutout(e.target.checked)}
-                className="w-4 h-4 accent-[var(--accent)]"
-              />
-              <span>Recortar fondo automáticamente al subir</span>
-            </label>
+            {/* Auto-cutout & AI toggles */}
+            <div className="flex flex-col gap-2">
+              <label className="flex items-center gap-2 text-[12px] text-[var(--muted)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoCutout}
+                  onChange={(e) => setAutoCutout(e.target.checked)}
+                  className="w-4 h-4 accent-[var(--accent)]"
+                />
+                <span>Recortar fondo automáticamente al subir</span>
+              </label>
+
+              <label className="flex items-center gap-2 text-[12px] text-[var(--muted)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoAnalyze && geminiConfigured}
+                  disabled={!geminiConfigured}
+                  onChange={(e) => setAutoAnalyze(e.target.checked)}
+                  className="w-4 h-4 accent-[var(--accent)] disabled:opacity-50"
+                />
+                <span>
+                  Auto-etiquetar con Gemini IA
+                  {!geminiConfigured ? " (sin clave)" : ""}
+                </span>
+              </label>
+            </div>
 
             {cutoutError && (
               <p className="text-[12px] leading-[1.4] text-[var(--negative)] bg-[var(--negative-soft)] border border-[#e7c5c2] rounded-[6px] px-3 py-2">
@@ -473,6 +569,58 @@ export function AddGarmentModal() {
 
           {/* Right: Metadata Form */}
           <div className="p-5 flex flex-col gap-4 bg-[var(--surface)]">
+            {/* AI Analyze Bar */}
+            {originalUrl && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[var(--border)] bg-[var(--ground)] px-3 py-2.5">
+                <div className="flex items-center gap-2 text-[12px] min-w-0">
+                  <Sparkles
+                    className="w-4 h-4 text-[var(--accent)] shrink-0"
+                    strokeWidth={1.6}
+                  />
+                  <span className="text-[var(--text)] font-medium truncate">
+                    {isAnalyzing
+                      ? "Analizando prenda con Gemini..."
+                      : aiDone
+                        ? "Datos completados con Gemini"
+                        : aiMissingKey
+                          ? "Falta GEMINI_API_KEY en .env.local"
+                          : "Autocompletar ficha con IA"}
+                  </span>
+                </div>
+
+                {aiMissingKey ? (
+                  <Link
+                    href="/settings"
+                    onClick={closeAddModal}
+                    className="text-[12px] font-medium text-[var(--accent)] underline underline-offset-2 shrink-0"
+                  >
+                    Ver Ajustes
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isAnalyzing}
+                    onClick={() =>
+                      void runGeminiAnalysis(previewUrl ?? originalUrl, runIdRef.current)
+                    }
+                    className="pressable hover-surface h-7 px-2.5 rounded-[5px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {isAnalyzing
+                      ? "Analizando..."
+                      : aiDone
+                        ? "Reanalizar"
+                        : "Analizar con Gemini"}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {aiError && (
+              <p className="text-[12px] leading-[1.4] text-[var(--negative)] bg-[var(--negative-soft)] border border-[#e7c5c2] rounded-[6px] px-3 py-2">
+                {aiError}
+              </p>
+            )}
+
             <div>
               <p className="text-[12px] font-medium text-[var(--muted)] mb-1.5">
                 Pertenece a
@@ -663,8 +811,9 @@ export function AddGarmentModal() {
 
             <div className="pt-3 mt-1 border-t border-[var(--rule)] flex flex-wrap items-center justify-between gap-3">
               <p className="text-[12px] text-[var(--faint)]">
-                En la Fase 4, Gemini rellenará estos datos automáticamente desde
-                la foto.
+                {styles.length > 0
+                  ? `Estilos: ${styles.join(", ")}`
+                  : "Puedes editar cualquier campo antes de guardar."}
               </p>
 
               <button

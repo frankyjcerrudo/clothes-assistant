@@ -1,10 +1,11 @@
-import type { Garment, WardrobeMember } from "@/types/wardrobe";
+import type { Garment, Outfit, WardrobeMember } from "@/types/wardrobe";
 import { DEMO_GARMENTS, DEMO_MEMBERS } from "./demo-data";
 
 const DB_NAME = "clothes-assistant-db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const MEMBERS_STORE = "members";
 const GARMENTS_STORE = "garments";
+const OUTFITS_STORE = "outfits";
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -17,6 +18,9 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(GARMENTS_STORE)) {
         db.createObjectStore(GARMENTS_STORE, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(OUTFITS_STORE)) {
+        db.createObjectStore(OUTFITS_STORE, { keyPath: "id" });
       }
     };
 
@@ -87,16 +91,18 @@ function clearAndSeed(
 export async function loadWardrobeState(): Promise<{
   members: WardrobeMember[];
   garments: Garment[];
+  outfits: Outfit[];
 }> {
   const db = await openDatabase();
-  const [members, garments] = await Promise.all([
+  const [members, garments, outfits] = await Promise.all([
     getAllFromStore<WardrobeMember>(db, MEMBERS_STORE),
     getAllFromStore<Garment>(db, GARMENTS_STORE),
+    getAllFromStore<Outfit>(db, OUTFITS_STORE),
   ]);
 
   if (members.length === 0) {
     await clearAndSeed(db, DEMO_MEMBERS, DEMO_GARMENTS);
-    return { members: DEMO_MEMBERS, garments: DEMO_GARMENTS };
+    return { members: DEMO_MEMBERS, garments: DEMO_GARMENTS, outfits: [] };
   }
 
   return {
@@ -104,7 +110,20 @@ export async function loadWardrobeState(): Promise<{
     garments: [...garments].sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt)
     ),
+    outfits: [...outfits].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    ),
   };
+}
+
+export async function saveOutfit(outfit: Outfit): Promise<void> {
+  const db = await openDatabase();
+  await putInStore(db, OUTFITS_STORE, outfit);
+}
+
+export async function deleteOutfitById(id: string): Promise<void> {
+  const db = await openDatabase();
+  await deleteFromStore(db, OUTFITS_STORE, id);
 }
 
 export async function saveMember(member: WardrobeMember): Promise<void> {
