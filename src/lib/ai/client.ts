@@ -2,7 +2,9 @@
 
 import type {
   GarmentAnalysis,
+  LuggageSize,
   OutfitRecommendation,
+  SuitcasePlanResult,
   TrendSource,
 } from "@/types/wardrobe";
 import {
@@ -104,6 +106,7 @@ export interface RecommendOutfitsPayload {
   temperatureC?: number;
   customPrompt?: string;
   includeTrends: boolean;
+  anchorGarmentId?: string;
   garments: Array<{
     id: string;
     name: string;
@@ -115,6 +118,36 @@ export interface RecommendOutfitsPayload {
     styles?: string[];
     notes?: string;
   }>;
+}
+
+export interface PackSuitcasePayload {
+  memberName: string;
+  memberStyleNotes?: string;
+  destination: string;
+  days: number;
+  weather: string;
+  luggageSize: LuggageSize;
+  activities?: string;
+  garments: Array<{
+    id: string;
+    name: string;
+    category: string;
+    subcategory?: string;
+    primaryColor?: string;
+    seasons?: string[];
+    material?: string;
+    styles?: string[];
+    notes?: string;
+  }>;
+}
+
+export async function packSuitcaseWithAi(
+  payload: PackSuitcasePayload
+): Promise<AiCallResult<{ plan: SuitcasePlanResult }>> {
+  return invokeClothesAi<{ plan: SuitcasePlanResult }>({
+    action: "pack-suitcase",
+    ...payload,
+  });
 }
 
 export async function recommendOutfitsWithAi(

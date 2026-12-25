@@ -9,17 +9,24 @@ import React, {
   useRef,
   useState,
 } from "react";
-import type { Garment, Outfit, WardrobeMember } from "@/types/wardrobe";
+import type {
+  Garment,
+  Outfit,
+  Suitcase,
+  WardrobeMember,
+} from "@/types/wardrobe";
 import { DEMO_GARMENTS, DEMO_MEMBERS } from "@/lib/storage/demo-data";
 import {
   clearDemoGarments,
   deleteGarmentById,
   deleteOutfitById,
+  deleteSuitcaseById,
   loadWardrobeState,
   resetToDemoData,
   saveGarment,
   saveMember,
   saveOutfit,
+  saveSuitcase,
 } from "@/lib/storage/indexeddb";
 import {
   getSupabaseBrowserClient,
@@ -31,6 +38,7 @@ import {
   createCloudHousehold,
   deleteCloudGarment,
   deleteCloudOutfit,
+  deleteCloudSuitcase,
   fetchCurrentHousehold,
   joinCloudHousehold,
   loadCloudWardrobe,
@@ -38,6 +46,7 @@ import {
   saveCloudGarment,
   saveCloudMember,
   saveCloudOutfit,
+  saveCloudSuitcase,
   type CloudHousehold,
 } from "@/lib/storage/supabase-repo";
 
@@ -55,9 +64,11 @@ interface WardrobeContextValue {
   members: WardrobeMember[];
   garments: Garment[];
   outfits: Outfit[];
+  suitcases: Suitcase[];
   activeScope: "all" | string;
   isLoading: boolean;
   isAddModalOpen: boolean;
+  addModalInitialStatus: "active" | "wishlist";
   geminiConfigured: boolean;
   supabaseConfigured: boolean;
   healthChecked: boolean;
@@ -69,7 +80,7 @@ interface WardrobeContextValue {
   localPendingCount: number;
   setActiveScope: (scope: "all" | string) => void;
   claimMember: (memberId: string) => Promise<void>;
-  openAddModal: () => void;
+  openAddModal: (initialStatus?: "active" | "wishlist") => void;
   closeAddModal: () => void;
   addGarment: (garment: Garment) => Promise<void>;
   toggleFavorite: (garmentId: string) => Promise<void>;
@@ -79,6 +90,13 @@ interface WardrobeContextValue {
   updateOutfit: (outfit: Outfit) => Promise<void>;
   deleteOutfit: (outfitId: string) => Promise<void>;
   toggleOutfitFavorite: (outfitId: string) => Promise<void>;
+  addSuitcase: (suitcase: Suitcase) => Promise<void>;
+  updateSuitcase: (suitcase: Suitcase) => Promise<void>;
+  deleteSuitcase: (suitcaseId: string) => Promise<void>;
+  toggleSuitcasePackedItem: (
+    suitcaseId: string,
+    garmentId: string
+  ) => Promise<void>;
   updateMember: (member: WardrobeMember) => Promise<void>;
   clearDemo: () => Promise<void>;
   resetDemo: () => Promise<void>;
@@ -125,9 +143,13 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
     isSupabaseConfigured() ? [] : DEMO_GARMENTS
   );
   const [outfits, setOutfits] = useState<Outfit[]>([]);
+  const [suitcases, setSuitcases] = useState<Suitcase[]>([]);
   const [activeScope, setActiveScope] = useState<"all" | string>("all");
   const [isLoading, setIsLoading] = useState(true);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [addModalInitialStatus, setAddModalInitialStatus] = useState<
+    "active" | "wishlist"
+  >("active");
 
   const [geminiConfigured, setGeminiConfigured] = useState(false);
   const [supabaseConfigured, setSupabaseConfigured] = useState(
@@ -142,7 +164,8 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
     members: WardrobeMember[];
     garments: Garment[];
     outfits: Outfit[];
-  }>({ members: [], garments: [], outfits: [] });
+    suitcases: Suitcase[];
+  }>({ members: [], garments: [], outfits: [], suitcases: [] });
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -206,6 +229,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         members: DEMO_MEMBERS,
         garments: DEMO_GARMENTS,
         outfits: [] as Outfit[],
+        suitcases: [] as Suitcase[],
       };
       setLocalCache(fallback);
       return fallback;
@@ -224,11 +248,13 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
           setMembers([]);
           setGarments([]);
           setOutfits([]);
+          setSuitcases([]);
         } else {
           const local = await loadLocal();
           setMembers(local.members);
           setGarments(local.garments);
           setOutfits(local.outfits);
+          setSuitcases(local.suitcases);
         }
         setActiveScope("all");
         setAuthLoading(false);
@@ -245,6 +271,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
           setMembers(cloudState.members);
           setGarments(cloudState.garments);
           setOutfits(cloudState.outfits);
+          setSuitcases(cloudState.suitcases);
           const ownMember =
             cloudState.members.find((m) => m.userId === user.id) ??
             cloudState.members[0];
@@ -263,6 +290,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
           setMembers(local.members);
           setGarments(local.garments);
           setOutfits(local.outfits);
+          setSuitcases(local.suitcases);
         }
         void refreshHealth();
       } catch (err) {
@@ -289,6 +317,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         setMembers(local.members);
         setGarments(local.garments);
         setOutfits(local.outfits);
+        setSuitcases(local.suitcases);
         setIsLoading(false);
       }
     });
@@ -386,6 +415,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
             setMembers(cloudState.members);
             setGarments(cloudState.garments);
             setOutfits(cloudState.outfits);
+            setSuitcases(cloudState.suitcases);
           })
           .catch(() => {
             // Silent retry on next event
@@ -425,6 +455,16 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         },
         scheduleRefresh
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "suitcases",
+          filter: `household_id=eq.${householdId}`,
+        },
+        scheduleRefresh
+      )
       .subscribe();
 
     return () => {
@@ -436,7 +476,13 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
     };
   }, [household, storageMode]);
 
-  const openAddModal = useCallback(() => setIsAddModalOpen(true), []);
+  const openAddModal = useCallback(
+    (initialStatus: "active" | "wishlist" = "active") => {
+      setAddModalInitialStatus(initialStatus);
+      setIsAddModalOpen(true);
+    },
+    []
+  );
   const closeAddModal = useCallback(() => setIsAddModalOpen(false), []);
 
   const addGarment = useCallback(
@@ -705,6 +751,137 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
     [outfits, updateOutfit]
   );
 
+  const addSuitcase = useCallback(
+    async (suitcase: Suitcase) => {
+      const normalized: Suitcase = {
+        ...suitcase,
+        id:
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            suitcase.id
+          )
+            ? suitcase.id
+            : crypto.randomUUID(),
+      };
+      setSuitcases((prev) => [normalized, ...prev]);
+
+      if (storageMode === "cloud" && household) {
+        try {
+          const saved = await saveCloudSuitcase(household.id, normalized);
+          setSuitcases((prev) =>
+            prev.map((item) => (item.id === normalized.id ? saved : item))
+          );
+          notify(`Maleta guardada: ${saved.name}`);
+        } catch (err) {
+          setSuitcases((prev) =>
+            prev.filter((item) => item.id !== normalized.id)
+          );
+          notify(
+            err instanceof Error
+              ? err.message
+              : "No se pudo guardar la maleta en la nube."
+          );
+        }
+        return;
+      }
+
+      try {
+        await saveSuitcase(normalized);
+        setLocalCache((prev) => ({
+          ...prev,
+          suitcases: [normalized, ...prev.suitcases],
+        }));
+        notify(`Maleta guardada: ${normalized.name}`);
+      } catch {
+        notify("No se pudo guardar la maleta en el navegador.");
+      }
+    },
+    [household, notify, storageMode]
+  );
+
+  const updateSuitcase = useCallback(
+    async (updated: Suitcase) => {
+      setSuitcases((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item))
+      );
+
+      if (storageMode === "cloud" && household) {
+        try {
+          const saved = await saveCloudSuitcase(household.id, updated);
+          setSuitcases((prev) =>
+            prev.map((item) => (item.id === updated.id ? saved : item))
+          );
+        } catch (err) {
+          notify(
+            err instanceof Error
+              ? err.message
+              : "No se pudo actualizar la maleta en la nube."
+          );
+        }
+        return;
+      }
+
+      try {
+        await saveSuitcase(updated);
+        setLocalCache((prev) => ({
+          ...prev,
+          suitcases: prev.suitcases.map((item) =>
+            item.id === updated.id ? updated : item
+          ),
+        }));
+      } catch {
+        notify("No se pudo actualizar la maleta.");
+      }
+    },
+    [household, notify, storageMode]
+  );
+
+  const deleteSuitcase = useCallback(
+    async (suitcaseId: string) => {
+      const removed = suitcases.find((s) => s.id === suitcaseId);
+      setSuitcases((prev) => prev.filter((item) => item.id !== suitcaseId));
+
+      if (storageMode === "cloud") {
+        try {
+          await deleteCloudSuitcase(suitcaseId);
+          if (removed) notify(`Maleta eliminada: ${removed.name}`);
+        } catch (err) {
+          if (removed) setSuitcases((prev) => [removed, ...prev]);
+          notify(
+            err instanceof Error
+              ? err.message
+              : "No se pudo eliminar la maleta."
+          );
+        }
+        return;
+      }
+
+      try {
+        await deleteSuitcaseById(suitcaseId);
+        setLocalCache((prev) => ({
+          ...prev,
+          suitcases: prev.suitcases.filter((item) => item.id !== suitcaseId),
+        }));
+        if (removed) notify(`Maleta eliminada: ${removed.name}`);
+      } catch {
+        notify("No se pudo eliminar la maleta.");
+      }
+    },
+    [notify, storageMode, suitcases]
+  );
+
+  const toggleSuitcasePackedItem = useCallback(
+    async (suitcaseId: string, garmentId: string) => {
+      const target = suitcases.find((s) => s.id === suitcaseId);
+      if (!target) return;
+      const isPacked = target.packedGarmentIds.includes(garmentId);
+      const nextPacked = isPacked
+        ? target.packedGarmentIds.filter((id) => id !== garmentId)
+        : [...target.packedGarmentIds, garmentId];
+      await updateSuitcase({ ...target, packedGarmentIds: nextPacked });
+    },
+    [suitcases, updateSuitcase]
+  );
+
   const updateMember = useCallback(
     async (updated: WardrobeMember) => {
       setMembers((prev) =>
@@ -756,7 +933,11 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
   const resetDemo = useCallback(async () => {
     try {
       const state = await resetToDemoData();
-      const fullLocal = { ...state, outfits: [] as Outfit[] };
+      const fullLocal = {
+        ...state,
+        outfits: [] as Outfit[],
+        suitcases: [] as Suitcase[],
+      };
       setLocalCache(fullLocal);
       if (storageMode === "local") {
         setMembers(state.members);
@@ -886,6 +1067,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         setMembers(cloudState.members);
         setGarments(cloudState.garments);
         setOutfits(cloudState.outfits);
+        setSuitcases(cloudState.suitcases);
         const ownMember =
           cloudState.members.find((m) => m.userId === activeUserIdRef.current) ??
           cloudState.members[0];
@@ -915,6 +1097,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         setMembers(cloudState.members);
         setGarments(cloudState.garments);
         setOutfits(cloudState.outfits);
+        setSuitcases(cloudState.suitcases);
         const ownMember =
           cloudState.members.find((m) => m.userId === activeUserIdRef.current) ??
           cloudState.members[0];
@@ -943,6 +1126,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
       setMembers(cloudState.members);
       setGarments(cloudState.garments);
       setOutfits(cloudState.outfits);
+      setSuitcases(cloudState.suitcases);
       notify("Armario sincronizado con la nube.");
     } catch (err) {
       notify(
@@ -973,6 +1157,7 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
       setMembers(cloudState.members);
       setGarments(cloudState.garments);
       setOutfits(cloudState.outfits);
+      setSuitcases(cloudState.suitcases);
       notify(
         `Migración lista: ${result.migratedGarments} prendas y ${result.migratedOutfits} outfits subidos.`
       );
@@ -987,9 +1172,11 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         members,
         garments,
         outfits,
+        suitcases,
         activeScope,
         isLoading,
         isAddModalOpen,
+        addModalInitialStatus,
         geminiConfigured,
         supabaseConfigured,
         healthChecked,
@@ -1011,6 +1198,10 @@ export function WardrobeProvider({ children }: { children: React.ReactNode }) {
         updateOutfit,
         deleteOutfit,
         toggleOutfitFavorite,
+        addSuitcase,
+        updateSuitcase,
+        deleteSuitcase,
+        toggleSuitcasePackedItem,
         updateMember,
         clearDemo,
         resetDemo,

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Heart,
@@ -36,9 +36,16 @@ export default function OutfitsPage() {
 
   const [tab, setTab] = useState<"saved" | "create">("saved");
   const [ownerFilter, setOwnerFilter] = useState<"all" | string>(activeScope);
+  const userTouchedFilterRef = useRef(false);
   const [editingOutfitId, setEditingOutfitId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [generatingId, setGeneratingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!userTouchedFilterRef.current && activeScope !== "all") {
+      setOwnerFilter(activeScope);
+    }
+  }, [activeScope]);
 
   const editingOutfit = useMemo(
     () =>
@@ -189,7 +196,10 @@ export default function OutfitsPage() {
           >
             <button
               type="button"
-              onClick={() => setOwnerFilter("all")}
+              onClick={() => {
+                userTouchedFilterRef.current = true;
+                setOwnerFilter("all");
+              }}
               className={`pressable h-7 px-2.5 rounded-[5px] text-[12px] cursor-pointer border ${
                 ownerFilter === "all"
                   ? "bg-[var(--primary)] text-[var(--primary-ink)] border-[var(--primary)] font-medium"
@@ -202,7 +212,10 @@ export default function OutfitsPage() {
               <button
                 key={member.id}
                 type="button"
-                onClick={() => setOwnerFilter(member.id)}
+                onClick={() => {
+                  userTouchedFilterRef.current = true;
+                  setOwnerFilter(member.id);
+                }}
                 className={`pressable h-7 px-2.5 rounded-[5px] text-[12px] cursor-pointer border ${
                   ownerFilter === member.id
                     ? "bg-[var(--primary)] text-[var(--primary-ink)] border-[var(--primary)] font-medium"

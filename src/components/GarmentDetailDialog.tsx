@@ -1,12 +1,15 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Camera,
   Check,
+  ExternalLink,
   Heart,
   RotateCw,
   Scissors,
+  ShoppingBag,
   Sparkles,
   Trash2,
   Upload,
@@ -33,6 +36,7 @@ import {
   SEASON_LABELS,
   SEASON_ORDER,
   STATUS_LABELS,
+  sanitizeHttpUrl,
   type Garment,
   type GarmentCategory,
   type GarmentStatus,
@@ -55,6 +59,7 @@ export function GarmentDetailDialog({
   onSave,
   onDelete,
 }: GarmentDetailDialogProps) {
+  const router = useRouter();
   const { geminiConfigured, authUser } = useWardrobe();
   const canUseAi = geminiConfigured && Boolean(authUser);
 
@@ -65,6 +70,7 @@ export function GarmentDetailDialog({
   const runIdRef = useRef(0);
 
   const [draft, setDraft] = useState<Garment | null>(null);
+  const [priceInput, setPriceInput] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [isReplacingPhoto, setIsReplacingPhoto] = useState(false);
@@ -86,6 +92,7 @@ export function GarmentDetailDialog({
         openGarmentIdRef.current = garment.id;
         runIdRef.current += 1;
         setDraft(garment);
+        setPriceInput(garment.price != null ? String(garment.price) : "");
         setConfirmDelete(false);
         setSavedNotice(false);
         setIsReplacingPhoto(false);
@@ -150,6 +157,15 @@ export function GarmentDetailDialog({
     }
   };
 
+  const resolvePrice = (): number | undefined => {
+    const raw = priceInput.trim();
+    if (!raw) return undefined;
+    const parsed = Number(raw.replace(",", "."));
+    return Number.isFinite(parsed) && parsed >= 0
+      ? Number(parsed.toFixed(2))
+      : undefined;
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft) return;
@@ -157,10 +173,34 @@ export function GarmentDetailDialog({
       ...draft,
       name: draft.name.trim() || "Prenda sin título",
       notes: draft.notes?.trim() || "",
+      purchaseUrl: sanitizeHttpUrl(draft.purchaseUrl),
+      price: resolvePrice(),
     });
     setAiRefreshNotice(null);
     setSavedNotice(true);
     window.setTimeout(() => setSavedNotice(false), 1800);
+  };
+
+  const handleMoveWishlistToWardrobe = async () => {
+    if (!draft) return;
+    const updated: Garment = {
+      ...draft,
+      status: "active",
+      name: draft.name.trim() || "Prenda sin título",
+      notes: draft.notes?.trim() || "",
+      purchaseUrl: sanitizeHttpUrl(draft.purchaseUrl),
+      price: resolvePrice(),
+    };
+    setDraft(updated);
+    await onSave(updated);
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 1800);
+  };
+
+  const handleStyleWithGarment = () => {
+    if (!draft) return;
+    onClose();
+    router.push(`/stylist?anchor=${encodeURIComponent(draft.id)}`);
   };
 
   const handleDelete = async () => {
@@ -854,9 +894,120 @@ export function GarmentDetailDialog({
                   >
                     <option value="active">{STATUS_LABELS.active}</option>
                     <option value="laundry">{STATUS_LABELS.laundry}</option>
+                    <option value="wishlist">{STATUS_LABELS.wishlist}</option>
                   </select>
                 </div>
               </div>
+
+              {(draft.status === "wishlist" ||
+                draft.price !== undefined ||
+                Boolean(draft.purchaseUrl)) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 rounded-[6px] border border-[var(--border)] bg-[var(--ground)] p-3">
+                  <div>
+                    <label
+                      htmlFor="g-price"
+                      className="block text-[12px] font-medium text-[var(--muted)] mb-1.5"
+                    >
+                      Precio (€, opcional)
+                    </label>
+                    <input
+                      id="g-price"
+                      type="text"
+                      inputMode="decimal"
+                      value={priceInput}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (!/^[0-9]*[.,]?[0-9]{0,2}$/.test(raw)) return;
+                        setPriceInput(raw);
+                        const trimmed = raw.trim();
+                        const parsed = trimmed
+                          ? Number(trimmed.replace(",", "."))
+                          : NaN;
+                        setDraft((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                price:
+                                  trimmed &&
+                                  Number.isFinite(parsed) &&
+                                  parsed >= 0
+                                    ? parsed
+                                    : undefined,
+                              }
+                            : prev
+                        );
+                      }}
+                      placeholder="Ej. 49,95"
+                      className="w-full h-9 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[14px] text-[var(--text)] placeholder:text-[var(--faint)] num"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label
+                        htmlFor="g-url"
+                        className="text-[12px] font-medium text-[var(--muted)]"
+                      >
+                        Enlace de tienda (opcional)
+                      </label>
+                      {sanitizeHttpUrl(draft.purchaseUrl) && (
+                        <a
+                          href={sanitizeHttpUrl(draft.purchaseUrl)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] underline underline-offset-2"
+                        >
+                          <span>Abrir enlace</span>
+                          <ExternalLink className="w-3 h-3" strokeWidth={1.7} />
+                        </a>
+                      )}
+                    </div>
+                    <input
+                      id="g-url"
+                      type="url"
+                      value={draft.purchaseUrl ?? ""}
+                      onChange={(e) =>
+                        setDraft((prev) =>
+                          prev ? { ...prev, purchaseUrl: e.target.value } : prev
+                        )
+                      }
+                      placeholder="https://..."
+                      className="w-full h-9 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[14px] text-[var(--text)] placeholder:text-[var(--faint)]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {draft.status !== "archived" && (
+                <div className="flex flex-wrap gap-2">
+                  {draft.status === "wishlist" && (
+                    <button
+                      type="button"
+                      onClick={() => void handleMoveWishlistToWardrobe()}
+                      className="pressable hover-primary h-9 px-3.5 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ShoppingBag className="w-3.5 h-3.5" strokeWidth={1.7} />
+                      <span>Ya la tengo · Pasar al armario</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleStyleWithGarment}
+                    className="pressable hover-surface h-9 px-3.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles
+                      className="w-3.5 h-3.5 text-[var(--accent)]"
+                      strokeWidth={1.7}
+                    />
+                    <span>
+                      {draft.status === "wishlist"
+                        ? "Ver cómo combinaría"
+                        : "Crear look con esta prenda"}
+                    </span>
+                  </button>
+                </div>
+              )}
 
               <div>
                 <label

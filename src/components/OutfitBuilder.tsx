@@ -73,7 +73,10 @@ export function OutfitBuilder({
   const availableGarments = useMemo(
     () =>
       garments.filter(
-        (g) => g.ownerId === ownerId && g.status !== "archived"
+        (g) =>
+          g.ownerId === ownerId &&
+          g.status !== "archived" &&
+          g.status !== "wishlist"
       ),
     [garments, ownerId]
   );

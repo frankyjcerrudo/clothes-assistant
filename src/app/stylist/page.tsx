@@ -45,8 +45,31 @@ export default function StylistPage() {
       : currentMemberId || members[0]?.id || "";
 
   const [targetMemberId, setTargetMemberId] = useState(defaultMemberId);
+  const [anchorGarmentId, setAnchorGarmentId] = useState<string | null>(null);
+  const anchorParamAppliedRef = React.useRef(false);
+  const userOrAnchorLockedMemberRef = React.useRef(false);
 
   useEffect(() => {
+    if (anchorParamAppliedRef.current || garments.length === 0) return;
+    if (typeof window === "undefined") return;
+    const param = new URLSearchParams(window.location.search).get("anchor");
+    if (!param) {
+      anchorParamAppliedRef.current = true;
+      return;
+    }
+    const found = garments.find(
+      (g) => g.id === param && g.status !== "archived"
+    );
+    if (found) {
+      userOrAnchorLockedMemberRef.current = true;
+      setAnchorGarmentId(found.id);
+      setTargetMemberId(found.ownerId);
+      anchorParamAppliedRef.current = true;
+    }
+  }, [garments]);
+
+  useEffect(() => {
+    if (userOrAnchorLockedMemberRef.current) return;
     if (activeScope !== "all" && members.some((m) => m.id === activeScope)) {
       setTargetMemberId(activeScope);
     }
@@ -83,6 +106,28 @@ export default function StylistPage() {
           g.ownerId === targetMember?.id && g.status === "active"
       ),
     [garments, targetMember]
+  );
+
+  const wishlistGarments = useMemo(
+    () =>
+      garments.filter(
+        (g) =>
+          g.ownerId === targetMember?.id && g.status === "wishlist"
+      ),
+    [garments, targetMember]
+  );
+
+  const anchorGarment = useMemo(
+    () =>
+      anchorGarmentId
+        ? garments.find(
+            (g) =>
+              g.id === anchorGarmentId &&
+              g.ownerId === targetMember?.id &&
+              g.status !== "archived"
+          ) ?? null
+        : null,
+    [anchorGarmentId, garments, targetMember]
   );
 
   const handleDetectWeather = async () => {
@@ -134,7 +179,13 @@ export default function StylistPage() {
   const handleRecommend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetMember) return;
-    if (availableGarments.length < 2) {
+    const catalogGarments =
+      anchorGarment &&
+      !availableGarments.some((g) => g.id === anchorGarment.id)
+        ? [anchorGarment, ...availableGarments]
+        : availableGarments;
+
+    if (catalogGarments.length < 2) {
       setError(
         `El armario de ${targetMember.name} necesita al menos 2 prendas disponibles para crear combinaciones.`
       );
@@ -160,7 +211,8 @@ export default function StylistPage() {
         temperatureC,
         customPrompt,
         includeTrends,
-        garments: availableGarments.map((g) => ({
+        anchorGarmentId: anchorGarment?.id,
+        garments: catalogGarments.map((g) => ({
           id: g.id,
           name: g.name,
           category: CATEGORY_LABELS[g.category],
@@ -323,7 +375,11 @@ export default function StylistPage() {
                   <button
                     key={member.id}
                     type="button"
-                    onClick={() => setTargetMemberId(member.id)}
+                    onClick={() => {
+                      userOrAnchorLockedMemberRef.current = true;
+                      setTargetMemberId(member.id);
+                      setAnchorGarmentId(null);
+                    }}
                     className={`pressable h-9 px-3 rounded-[6px] border text-[13px] flex items-center gap-2 cursor-pointer ${
                       selected
                         ? "bg-[var(--primary)] text-[var(--primary-ink)] border-[var(--primary)] font-medium"
@@ -419,6 +475,75 @@ export default function StylistPage() {
 
         <div>
           <label
+            htmlFor="sty-anchor"
+            className="block text-[12px] font-medium text-[var(--muted)] mb-1.5"
+          >
+            Prenda protagonista (opcional)
+          </label>
+          <select
+            id="sty-anchor"
+            value={anchorGarment?.id ?? ""}
+            onChange={(e) =>
+              setAnchorGarmentId(e.target.value ? e.target.value : null)
+            }
+            className="w-full h-9 px-2.5 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[14px] text-[var(--text)]"
+          >
+            <option value="">Sin prenda fija (libre)</option>
+            {availableGarments.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name} ({item.primaryColor})
+              </option>
+            ))}
+            {wishlistGarments.length > 0 && (
+              <optgroup label="Lista de deseos">
+                {wishlistGarments.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} ({item.primaryColor}) · Deseo
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+
+          {anchorGarment && (
+            <div className="mt-2.5 flex items-center justify-between gap-3 rounded-[6px] border border-[var(--accent)] bg-[var(--accent-soft)] px-3 py-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-12 rounded-[4px] bg-[var(--surface)] overflow-hidden shrink-0 flex items-center justify-center">
+                  <img
+                    src={anchorGarment.imageUrl}
+                    alt={anchorGarment.name}
+                    className={
+                      anchorGarment.studioEnhanced
+                        ? "w-full h-full object-cover"
+                        : "w-full h-full object-contain p-0.5"
+                    }
+                  />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium text-[var(--text)] truncate">
+                    {anchorGarment.name}
+                  </p>
+                  <p className="text-[11px] text-[var(--muted)] truncate">
+                    {anchorGarment.primaryColor}
+                    {anchorGarment.status === "wishlist"
+                      ? " · Lista de deseos"
+                      : ""}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAnchorGarmentId(null)}
+                className="pressable h-7 px-2.5 rounded-[5px] border border-[var(--control)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text)] shrink-0 cursor-pointer"
+              >
+                Quitar
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div>
+          <label
             htmlFor="sty-notes"
             className="block text-[12px] font-medium text-[var(--muted)] mb-1.5"
           >
@@ -452,7 +577,11 @@ export default function StylistPage() {
           >
             <Sparkles className="w-4 h-4" strokeWidth={1.7} />
             <span>
-              {isLoadingRecs ? "Pensando outfits..." : "Proponer 3 outfits"}
+              {isLoadingRecs
+                ? "Pensando outfits..."
+                : anchorGarment
+                  ? "Proponer 3 looks con esta prenda"
+                  : "Proponer 3 outfits"}
             </span>
           </button>
         </div>

@@ -49,6 +49,9 @@ create table if not exists public.garments (
   original_image_path text,
   bg_removed boolean not null default false,
   studio_enhanced boolean not null default false,
+  is_wishlist boolean not null default false,
+  purchase_url text,
+  price numeric(10, 2) check (price is null or price >= 0),
   is_favorite boolean not null default false,
   status text not null default 'active' check (status in ('active', 'laundry', 'archived')),
   created_at timestamptz not null default now()
@@ -72,6 +75,25 @@ create table if not exists public.outfits (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.suitcases (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households(id) on delete cascade,
+  owner_id uuid not null references public.wardrobe_members(id) on delete cascade,
+  name text not null,
+  destination text not null default '',
+  days smallint not null default 3 check (days between 1 and 30),
+  weather text not null default 'Templado',
+  luggage_size text not null default 'cabin' check (luggage_size in ('backpack', 'cabin', 'checked')),
+  activities text not null default '',
+  garment_ids uuid[] not null default array[]::uuid[],
+  packed_garment_ids uuid[] not null default array[]::uuid[],
+  day_plans jsonb not null default '[]'::jsonb,
+  missing_items text[] not null default array[]::text[],
+  packing_tips text[] not null default array[]::text[],
+  summary text not null default '',
+  created_at timestamptz not null default now()
+);
+
 -- Índices para claves foráneas y políticas RLS
 create index if not exists households_created_by_idx on public.households (created_by);
 create index if not exists household_users_user_id_idx on public.household_users (user_id);
@@ -85,6 +107,8 @@ create index if not exists garments_owner_id_idx on public.garments (owner_id);
 create index if not exists outfits_household_id_idx on public.outfits (household_id);
 create index if not exists outfits_owner_id_idx on public.outfits (owner_id);
 create index if not exists outfits_created_by_member_id_idx on public.outfits (created_by_member_id);
+create index if not exists suitcases_household_id_idx on public.suitcases (household_id);
+create index if not exists suitcases_owner_id_idx on public.suitcases (owner_id);
 
 -- Helper privado para RLS (verifica auth.uid() y evita recursión)
 create or replace function private.is_household_member(p_household_id uuid)
@@ -111,6 +135,7 @@ alter table public.household_users enable row level security;
 alter table public.wardrobe_members enable row level security;
 alter table public.garments enable row level security;
 alter table public.outfits enable row level security;
+alter table public.suitcases enable row level security;
 
 -- Políticas households
 create policy households_select on public.households
@@ -182,6 +207,24 @@ create policy outfits_update on public.outfits
   with check ((select private.is_household_member(household_id)));
 
 create policy outfits_delete on public.outfits
+  for delete to authenticated
+  using ((select private.is_household_member(household_id)));
+
+-- Políticas suitcases
+create policy suitcases_select on public.suitcases
+  for select to authenticated
+  using ((select private.is_household_member(household_id)));
+
+create policy suitcases_insert on public.suitcases
+  for insert to authenticated
+  with check ((select private.is_household_member(household_id)));
+
+create policy suitcases_update on public.suitcases
+  for update to authenticated
+  using ((select private.is_household_member(household_id)))
+  with check ((select private.is_household_member(household_id)));
+
+create policy suitcases_delete on public.suitcases
   for delete to authenticated
   using ((select private.is_household_member(household_id)));
 
@@ -405,5 +448,11 @@ end $$;
 do $$
 begin
   alter publication supabase_realtime add table public.outfits;
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.suitcases;
 exception when duplicate_object then null;
 end $$;

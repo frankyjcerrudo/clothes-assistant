@@ -1,13 +1,15 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Heart, Plus, RotateCcw, Search } from "lucide-react";
+import { ExternalLink, Heart, Plus, RotateCcw, Search } from "lucide-react";
 import {
   CATEGORY_LABELS,
   CATEGORY_ORDER,
   MEMBER_TONE_STYLES,
   SEASON_LABELS,
   SEASON_ORDER,
+  formatPriceEur,
+  sanitizeHttpUrl,
   type GarmentCategory,
   type Season,
 } from "@/types/wardrobe";
@@ -26,6 +28,7 @@ export function WardrobeGrid() {
     openAddModal,
   } = useWardrobe();
 
+  const [view, setView] = useState<"wardrobe" | "wishlist">("wardrobe");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<"all" | GarmentCategory>("all");
   const [season, setSeason] = useState<"all" | Season>("all");
@@ -40,7 +43,7 @@ export function WardrobeGrid() {
     [activeScope, members]
   );
 
-  const scopedGarments = useMemo(
+  const memberScopedAll = useMemo(
     () =>
       garments.filter(
         (g) =>
@@ -50,10 +53,38 @@ export function WardrobeGrid() {
     [garments, activeScope]
   );
 
-  const laundryCount = useMemo(
-    () => scopedGarments.filter((g) => g.status === "laundry").length,
-    [scopedGarments]
+  const wardrobeGarments = useMemo(
+    () =>
+      memberScopedAll.filter(
+        (g) => g.status === "active" || g.status === "laundry"
+      ),
+    [memberScopedAll]
   );
+
+  const wishlistGarments = useMemo(
+    () => memberScopedAll.filter((g) => g.status === "wishlist"),
+    [memberScopedAll]
+  );
+
+  const scopedGarments =
+    view === "wishlist" ? wishlistGarments : wardrobeGarments;
+
+  const laundryCount = useMemo(
+    () => wardrobeGarments.filter((g) => g.status === "laundry").length,
+    [wardrobeGarments]
+  );
+
+  const wishlistTotalPrice = useMemo(() => {
+    let sum = 0;
+    let hasPrice = false;
+    for (const item of wishlistGarments) {
+      if (typeof item.price === "number" && Number.isFinite(item.price)) {
+        sum += item.price;
+        hasPrice = true;
+      }
+    }
+    return hasPrice ? formatPriceEur(sum) : null;
+  }, [wishlistGarments]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -96,9 +127,14 @@ export function WardrobeGrid() {
     [garments, selectedId]
   );
 
-  const heading = activeMember
-    ? `Armario de ${activeMember.name}`
-    : "Armario compartido";
+  const heading =
+    view === "wishlist"
+      ? activeMember
+        ? `Lista de deseos de ${activeMember.name}`
+        : "Lista de deseos"
+      : activeMember
+        ? `Armario de ${activeMember.name}`
+        : "Armario compartido";
 
   return (
     <div className="flex flex-col gap-6">
@@ -111,18 +147,51 @@ export function WardrobeGrid() {
           <p className="mt-1 text-[14px] text-[var(--muted)] num">
             {scopedGarments.length}{" "}
             {scopedGarments.length === 1 ? "prenda" : "prendas"}
-            {laundryCount > 0 ? ` · ${laundryCount} en lavandería` : ""}
+            {view === "wardrobe" && laundryCount > 0
+              ? ` · ${laundryCount} en lavandería`
+              : ""}
+            {view === "wishlist" && wishlistTotalPrice
+              ? ` · estimado ${wishlistTotalPrice}`
+              : ""}
             {hasFilters ? ` · mostrando ${filtered.length}` : ""}
           </p>
         </div>
 
         <button
           type="button"
-          onClick={openAddModal}
+          onClick={() =>
+            openAddModal(view === "wishlist" ? "wishlist" : "active")
+          }
           className="lg:hidden pressable hover-primary h-9 px-3.5 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[13px] font-medium flex items-center gap-1.5 cursor-pointer shrink-0"
         >
           <Plus className="w-4 h-4" strokeWidth={1.75} />
           <span>Añadir</span>
+        </button>
+      </div>
+
+      {/* Armario / Lista de deseos Tabs */}
+      <div className="flex items-center gap-5 border-b border-[var(--border)]">
+        <button
+          type="button"
+          onClick={() => setView("wardrobe")}
+          className={`pb-2.5 text-[14px] border-b-2 -mb-px cursor-pointer transition-colors num ${
+            view === "wardrobe"
+              ? "border-[var(--primary)] text-[var(--text)] font-medium"
+              : "border-transparent text-[var(--muted)]"
+          }`}
+        >
+          Armario ({wardrobeGarments.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setView("wishlist")}
+          className={`pb-2.5 text-[14px] border-b-2 -mb-px cursor-pointer transition-colors num ${
+            view === "wishlist"
+              ? "border-[var(--primary)] text-[var(--text)] font-medium"
+              : "border-transparent text-[var(--muted)]"
+          }`}
+        >
+          Lista de deseos ({wishlistGarments.length})
         </button>
       </div>
 
@@ -243,22 +312,32 @@ export function WardrobeGrid() {
         <div className="rounded-[8px] border border-dashed border-[var(--control)] bg-[var(--surface)] px-6 py-12 text-center">
           <p className="text-[15px] font-medium text-[var(--text)]">
             {scopedGarments.length === 0
-              ? "Todavía no hay prendas en este armario"
+              ? view === "wishlist"
+                ? "Tu lista de deseos está vacía"
+                : "Todavía no hay prendas en este armario"
               : "No hay prendas que coincidan con este filtro"}
           </p>
           <p className="text-[13px] text-[var(--muted)] mt-1">
             {scopedGarments.length === 0
-              ? "Sube la primera foto para empezar a catalogar vuestra ropa."
+              ? view === "wishlist"
+                ? "Guarda prendas que quieras comprar con precio y enlace para probar cómo combinan."
+                : "Sube la primera foto para empezar a catalogar vuestra ropa."
               : "Prueba otra búsqueda o limpia los filtros activos."}
           </p>
           {scopedGarments.length === 0 ? (
             <button
               type="button"
-              onClick={openAddModal}
+              onClick={() =>
+                openAddModal(view === "wishlist" ? "wishlist" : "active")
+              }
               className="pressable hover-primary mt-4 h-9 px-4 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" strokeWidth={1.75} />
-              <span>Añadir primera prenda</span>
+              <span>
+                {view === "wishlist"
+                  ? "Añadir primer deseo"
+                  : "Añadir primera prenda"}
+              </span>
             </button>
           ) : hasFilters ? (
             <button
@@ -304,6 +383,12 @@ export function WardrobeGrid() {
                   {garment.status === "laundry" && (
                     <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-[4px] bg-[var(--surface)] border border-[var(--border)] text-[11px] font-medium text-[var(--muted)]">
                       Lavandería
+                    </span>
+                  )}
+
+                  {garment.status === "wishlist" && (
+                    <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-[4px] bg-[var(--surface)] border border-[var(--border)] text-[11px] font-medium text-[var(--accent)] num">
+                      {formatPriceEur(garment.price) ?? "Deseo"}
                     </span>
                   )}
 
@@ -361,6 +446,22 @@ export function WardrobeGrid() {
                     </span>
                   </div>
                 </button>
+
+                {garment.status === "wishlist" &&
+                  sanitizeHttpUrl(garment.purchaseUrl) && (
+                    <div className="px-3 pb-3 pt-0">
+                      <a
+                        href={sanitizeHttpUrl(garment.purchaseUrl)}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="pressable inline-flex items-center gap-1 text-[12px] font-medium text-[var(--accent)] underline underline-offset-2"
+                      >
+                        <span>Ver tienda</span>
+                        <ExternalLink className="w-3 h-3" strokeWidth={1.7} />
+                      </a>
+                    </div>
+                  )}
               </article>
             );
           })}

@@ -16,6 +16,7 @@ import {
   CATEGORY_ORDER,
   SEASON_LABELS,
   SEASON_ORDER,
+  sanitizeHttpUrl,
   type Garment,
   type GarmentCategory,
   type Season,
@@ -41,6 +42,7 @@ export function AddGarmentModal() {
     activeScope,
     currentMemberId,
     isAddModalOpen,
+    addModalInitialStatus,
     geminiConfigured,
     authUser,
     closeAddModal,
@@ -87,6 +89,9 @@ export function AddGarmentModal() {
   const [material, setMaterial] = useState("");
   const [brand, setBrand] = useState("");
   const [notes, setNotes] = useState("");
+  const [status, setStatus] = useState<"active" | "wishlist">("active");
+  const [priceInput, setPriceInput] = useState("");
+  const [purchaseUrl, setPurchaseUrl] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
   const canUseAi = geminiConfigured && Boolean(authUser);
@@ -128,6 +133,9 @@ export function AddGarmentModal() {
       setMaterial("");
       setBrand("");
       setNotes("");
+      setStatus(addModalInitialStatus);
+      setPriceInput("");
+      setPurchaseUrl("");
       setIsSaving(false);
 
       const preferredOwner =
@@ -145,7 +153,7 @@ export function AddGarmentModal() {
         dialog.close();
       }
     }
-  }, [isAddModalOpen, activeScope, currentMemberId, members]);
+  }, [isAddModalOpen, addModalInitialStatus, activeScope, currentMemberId, members]);
 
   const runGeminiAnalysis = useCallback(
     async (sourceUrl: string, currentRun: number) => {
@@ -371,6 +379,16 @@ export function AddGarmentModal() {
         ? cutoutUrl!
         : originalUrl;
 
+    const parsedPrice = priceInput.trim()
+      ? Number(priceInput.replace(",", "."))
+      : NaN;
+    const validPrice =
+      status === "wishlist" && Number.isFinite(parsedPrice) && parsedPrice >= 0
+        ? Number(parsedPrice.toFixed(2))
+        : undefined;
+    const validPurchaseUrl =
+      status === "wishlist" ? sanitizeHttpUrl(purchaseUrl) : undefined;
+
     const garment: Garment = {
       id: crypto.randomUUID(),
       ownerId: ownerId || currentMemberId || members[0]?.id || "member-1",
@@ -393,7 +411,9 @@ export function AddGarmentModal() {
       studioEnhanced: isStudio,
       isDemo: false,
       isFavorite: false,
-      status: "active",
+      status,
+      price: validPrice,
+      purchaseUrl: validPurchaseUrl,
       createdAt: new Date().toISOString(),
     };
 
@@ -766,6 +786,80 @@ export function AddGarmentModal() {
 
             <div>
               <p className="text-[12px] font-medium text-[var(--muted)] mb-1.5">
+                Guardar en
+              </p>
+              <div className="inline-flex rounded-[6px] border border-[var(--control)] p-0.5 bg-[var(--raised)]">
+                <button
+                  type="button"
+                  onClick={() => setStatus("active")}
+                  className={`pressable h-8 px-3.5 rounded-[4px] text-[13px] cursor-pointer ${
+                    status === "active"
+                      ? "bg-[var(--surface)] text-[var(--text)] font-medium border border-[var(--border)]"
+                      : "text-[var(--muted)] border border-transparent"
+                  }`}
+                >
+                  Mi armario
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatus("wishlist")}
+                  className={`pressable h-8 px-3.5 rounded-[4px] text-[13px] cursor-pointer ${
+                    status === "wishlist"
+                      ? "bg-[var(--surface)] text-[var(--text)] font-medium border border-[var(--border)]"
+                      : "text-[var(--muted)] border border-transparent"
+                  }`}
+                >
+                  Lista de deseos
+                </button>
+              </div>
+            </div>
+
+            {status === "wishlist" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 rounded-[6px] border border-[var(--border)] bg-[var(--ground)] p-3">
+                <div>
+                  <label
+                    htmlFor="add-g-price"
+                    className="block text-[12px] font-medium text-[var(--muted)] mb-1.5"
+                  >
+                    Precio aprox. (€, opcional)
+                  </label>
+                  <input
+                    id="add-g-price"
+                    type="text"
+                    inputMode="decimal"
+                    value={priceInput}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      if (/^[0-9]*[.,]?[0-9]{0,2}$/.test(next)) {
+                        setPriceInput(next);
+                      }
+                    }}
+                    placeholder="Ej. 49,95"
+                    className="w-full h-10 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[14px] text-[var(--text)] placeholder:text-[var(--faint)] num"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="add-g-url"
+                    className="block text-[12px] font-medium text-[var(--muted)] mb-1.5"
+                  >
+                    Enlace de compra (opcional)
+                  </label>
+                  <input
+                    id="add-g-url"
+                    type="url"
+                    value={purchaseUrl}
+                    onChange={(e) => setPurchaseUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full h-10 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[14px] text-[var(--text)] placeholder:text-[var(--faint)]"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <p className="text-[12px] font-medium text-[var(--muted)] mb-1.5">
                 Pertenece a
               </p>
               <div className="inline-flex rounded-[6px] border border-[var(--control)] p-0.5 bg-[var(--raised)]">
@@ -972,7 +1066,9 @@ export function AddGarmentModal() {
                       ? "Mejorando foto..."
                       : isCutting
                         ? "Recortando..."
-                        : "Guardar prenda"}
+                        : status === "wishlist"
+                          ? "Guardar en deseos"
+                          : "Guardar prenda"}
                 </span>
               </button>
             </div>

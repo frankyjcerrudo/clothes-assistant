@@ -8,7 +8,9 @@ export type GarmentCategory =
 
 export type Season = "spring" | "summer" | "autumn" | "winter";
 
-export type GarmentStatus = "active" | "laundry" | "archived";
+export type GarmentStatus = "active" | "laundry" | "wishlist" | "archived";
+
+export type LuggageSize = "backpack" | "cabin" | "checked";
 
 export type MemberTone = "sage" | "clay";
 
@@ -91,7 +93,43 @@ export interface Garment {
   isDemo?: boolean;
   isFavorite: boolean;
   status: GarmentStatus;
+  purchaseUrl?: string;
+  price?: number;
   createdAt: string;
+}
+
+export interface SuitcaseDayPlan {
+  dayLabel: string;
+  occasion: string;
+  garmentIds: string[];
+  note: string;
+}
+
+export interface Suitcase {
+  id: string;
+  ownerId: string;
+  name: string;
+  destination: string;
+  days: number;
+  weather: string;
+  luggageSize: LuggageSize;
+  activities: string;
+  garmentIds: string[];
+  packedGarmentIds: string[];
+  dayPlans: SuitcaseDayPlan[];
+  missingItems: string[];
+  packingTips: string[];
+  summary: string;
+  createdAt: string;
+}
+
+export interface SuitcasePlanResult {
+  title: string;
+  summary: string;
+  garmentIds: string[];
+  dayPlans: SuitcaseDayPlan[];
+  missingItems: string[];
+  packingTips: string[];
 }
 
 export const CATEGORY_LABELS: Record<GarmentCategory, string> = {
@@ -124,8 +162,42 @@ export const SEASON_ORDER: Season[] = ["spring", "summer", "autumn", "winter"];
 export const STATUS_LABELS: Record<GarmentStatus, string> = {
   active: "Disponible",
   laundry: "En lavandería",
+  wishlist: "Lista de deseos",
   archived: "Archivada",
 };
+
+export const LUGGAGE_SIZE_LABELS: Record<LuggageSize, string> = {
+  backpack: "Mochila / Fin de semana",
+  cabin: "Maleta de cabina",
+  checked: "Maleta facturada",
+};
+
+export function formatPriceEur(price?: number): string | null {
+  if (typeof price !== "number" || !Number.isFinite(price) || price < 0) {
+    return null;
+  }
+  return new Intl.NumberFormat("es-ES", {
+    style: "currency",
+    currency: "EUR",
+    minimumFractionDigits: Number.isInteger(price) ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(price);
+}
+
+export function sanitizeHttpUrl(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export const MEMBER_TONE_STYLES: Record<
   MemberTone,

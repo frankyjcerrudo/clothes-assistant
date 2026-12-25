@@ -324,6 +324,38 @@ const OUTFITS_JSON_SCHEMA = {
   required: ["outfits"],
 };
 
+const SUITCASE_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string" },
+    summary: { type: "string" },
+    garmentIds: { type: "array", items: { type: "string" } },
+    dayPlans: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          dayLabel: { type: "string" },
+          occasion: { type: "string" },
+          garmentIds: { type: "array", items: { type: "string" } },
+          note: { type: "string" },
+        },
+        required: ["dayLabel", "occasion", "garmentIds", "note"],
+      },
+    },
+    missingItems: { type: "array", items: { type: "string" } },
+    packingTips: { type: "array", items: { type: "string" } },
+  },
+  required: [
+    "title",
+    "summary",
+    "garmentIds",
+    "dayPlans",
+    "missingItems",
+    "packingTips",
+  ],
+};
+
 const VALID_CATEGORIES = new Set([
   "tops",
   "bottoms",
@@ -499,6 +531,15 @@ Deno.serve(async (req: Request) => {
           .filter(Boolean)
       );
 
+      const anchorGarmentId =
+        typeof body.anchorGarmentId === "string" &&
+        validIds.has(body.anchorGarmentId)
+          ? body.anchorGarmentId
+          : undefined;
+      const anchorGarment = anchorGarmentId
+        ? garments.find((g) => g.id === anchorGarmentId)
+        : undefined;
+
       const today = new Date().toLocaleDateString("es-ES", {
         month: "long",
         year: "numeric",
@@ -533,6 +574,9 @@ Deno.serve(async (req: Request) => {
           : null,
         `Ocasión: ${occasion}.`,
         `Clima: ${weather}${typeof temperatureC === "number" ? ` (${Math.round(temperatureC)} °C)` : ""}.`,
+        anchorGarment
+          ? `PRENDA PROTAGONISTA OBLIGATORIA: las 3 propuestas DEBEN incluir exactamente la prenda "${String(anchorGarment.name ?? "")}" (id: "${anchorGarmentId}") como pieza central y construir cada look alrededor de ella con distintas intenciones.`
+          : null,
         customPrompt.trim()
           ? `Petición adicional del usuario: ${customPrompt.trim()}.`
           : null,
@@ -573,16 +617,17 @@ Deno.serve(async (req: Request) => {
       const rawOutfits = Array.isArray(parsed.outfits) ? parsed.outfits : [];
       const sanitized = rawOutfits
         .map((o) => {
-          const ids = Array.isArray(o.garmentIds)
-            ? Array.from(
-                new Set(
-                  o.garmentIds.filter(
-                    (id): id is string =>
-                      typeof id === "string" && validIds.has(id)
-                  )
-                )
+          const baseIds = Array.isArray(o.garmentIds)
+            ? o.garmentIds.filter(
+                (id): id is string =>
+                  typeof id === "string" && validIds.has(id)
               )
             : [];
+          const ids = Array.from(
+            new Set(
+              anchorGarmentId ? [anchorGarmentId, ...baseIds] : baseIds
+            )
+          );
           return {
             title:
               typeof o.title === "string" && o.title.trim()
@@ -620,6 +665,192 @@ Deno.serve(async (req: Request) => {
         recommendations: sanitized,
         trendSources: extractTrendSources(interaction),
         groundedWithSearch: includeTrends,
+      });
+    }
+
+    if (action === "pack-suitcase") {
+      const garments = Array.isArray(body.garments)
+        ? (body.garments as Array<Record<string, unknown>>)
+        : [];
+      if (garments.length < 2) {
+        return jsonResponse(
+          {
+            error:
+              "Necesitas al menos 2 prendas disponibles en el armario para preparar una maleta.",
+          },
+          400
+        );
+      }
+
+      const memberName =
+        typeof body.memberName === "string" ? body.memberName : "Usuario";
+      const memberStyleNotes =
+        typeof body.memberStyleNotes === "string" ? body.memberStyleNotes : "";
+      const destination =
+        typeof body.destination === "string" ? body.destination.trim() : "";
+      const rawDays = typeof body.days === "number" ? body.days : 3;
+      const days = Math.round(Math.min(30, Math.max(1, rawDays)));
+      const weather =
+        typeof body.weather === "string" ? body.weather : "Templado";
+      const luggageSize =
+        body.luggageSize === "backpack" || body.luggageSize === "checked"
+          ? body.luggageSize
+          : "cabin";
+      const luggageLabel =
+        luggageSize === "backpack"
+          ? "Mochila / Fin de semana (muy compacta, máximo 4-6 prendas + calzado puesto)"
+          : luggageSize === "checked"
+            ? "Maleta facturada (amplia, permite más opciones y capas)"
+            : "Maleta de cabina (armario cápsula inteligente, optimizando peso y volumen)";
+      const activities =
+        typeof body.activities === "string" ? body.activities.trim() : "";
+
+      const validIds = new Set(
+        garments
+          .map((g) => (typeof g.id === "string" ? g.id : ""))
+          .filter(Boolean)
+      );
+
+      const catalogText = garments
+        .map((g) =>
+          [
+            `- id: "${String(g.id ?? "")}"`,
+            `nombre: "${String(g.name ?? "")}"`,
+            `categoría: ${String(g.category ?? "")}${g.subcategory ? ` (${String(g.subcategory)})` : ""}`,
+            g.primaryColor ? `color: ${String(g.primaryColor)}` : null,
+            g.material ? `material: ${String(g.material)}` : null,
+            Array.isArray(g.seasons) && g.seasons.length
+              ? `temporadas: ${g.seasons.join(", ")}`
+              : null,
+            Array.isArray(g.styles) && g.styles.length
+              ? `estilos: ${g.styles.join(", ")}`
+              : null,
+            g.notes ? `notas: "${String(g.notes)}"` : null,
+          ]
+            .filter(Boolean)
+            .join(" | ")
+        )
+        .join("\n");
+
+      const prompt = [
+        "Eres un estilista experto en equipaje y armarios cápsula.",
+        `Prepara una maleta optimizada en español para ${memberName}.`,
+        memberStyleNotes
+          ? `Preferencias de estilo de ${memberName}: ${memberStyleNotes}`
+          : null,
+        destination ? `Destino: ${destination}.` : null,
+        `Duración: ${days} ${days === 1 ? "día" : "días"}.`,
+        `Clima esperado: ${weather}.`,
+        `Tipo de equipaje: ${luggageLabel}.`,
+        activities ? `Planes y eventos previstos: ${activities}.` : null,
+        "Objetivo: selecciona un conjunto coherente y combinable reutilizando pantalones, abrigos y calzado cuando tenga sentido.",
+        `En 'dayPlans', crea propuestas para los ${days} días (si son más de 7 días, agrupa tramos razonables o cubre al menos los momentos clave).`,
+        "En 'missingItems', lista básicos que no estén en el catálogo o accesorios prácticos para el viaje (ej. ropa interior, pijama, paraguas, cargador, calzado cómodo si falta).",
+        "En 'packingTips', da 3-5 consejos cortos de doblado, capas o combinación.",
+        "REGLA CRÍTICA: en 'garmentIds' (tanto global como en cada día) SOLO puedes usar IDs exactos de la lista siguiente. No inventes prendas.",
+        "Catálogo disponible:",
+        catalogText,
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      let interaction: Record<string, unknown>;
+      try {
+        interaction = await callGeminiInteractions(geminiApiKey, {
+          model: GEMINI_TEXT_VISION_MODEL,
+          input: prompt,
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema: SUITCASE_JSON_SCHEMA,
+          },
+        });
+      } catch {
+        interaction = await callGeminiInteractions(geminiApiKey, {
+          model: GEMINI_TEXT_VISION_MODEL,
+          input: `${prompt}\n\nResponde ÚNICAMENTE con un objeto JSON válido con las claves: title, summary, garmentIds, dayPlans (array de { dayLabel, occasion, garmentIds, note }), missingItems, packingTips.`,
+        });
+      }
+
+      const parsed = extractJsonFromText<Record<string, unknown>>(
+        extractTextFromInteraction(interaction)
+      );
+
+      const topIds = Array.isArray(parsed.garmentIds)
+        ? parsed.garmentIds.filter(
+            (id): id is string => typeof id === "string" && validIds.has(id)
+          )
+        : [];
+
+      const rawDayPlans = Array.isArray(parsed.dayPlans) ? parsed.dayPlans : [];
+      const dayPlans = rawDayPlans
+        .map((dp, idx) => {
+          const entry = dp as Record<string, unknown> | undefined;
+          const ids = Array.isArray(entry?.garmentIds)
+            ? Array.from(
+                new Set(
+                  entry.garmentIds.filter(
+                    (id): id is string =>
+                      typeof id === "string" && validIds.has(id)
+                  )
+                )
+              )
+            : [];
+          return {
+            dayLabel:
+              typeof entry?.dayLabel === "string" && entry.dayLabel.trim()
+                ? entry.dayLabel.trim()
+                : `Día ${idx + 1}`,
+            occasion:
+              typeof entry?.occasion === "string" && entry.occasion.trim()
+                ? entry.occasion.trim()
+                : "Viaje",
+            garmentIds: ids,
+            note: typeof entry?.note === "string" ? entry.note.trim() : "",
+          };
+        })
+        .filter((dp) => dp.garmentIds.length > 0);
+
+      const masterGarmentIds = Array.from(
+        new Set([
+          ...topIds,
+          ...dayPlans.flatMap((dp) => dp.garmentIds),
+        ])
+      );
+
+      if (masterGarmentIds.length === 0) {
+        return jsonResponse(
+          {
+            error:
+              "Gemini no pudo seleccionar prendas válidas de tu armario para la maleta. Añade más prendas e inténtalo de nuevo.",
+          },
+          422
+        );
+      }
+
+      return jsonResponse({
+        plan: {
+          title:
+            typeof parsed.title === "string" && parsed.title.trim()
+              ? parsed.title.trim()
+              : destination
+                ? `Maleta para ${destination}`
+                : `Maleta de ${days} días`,
+          summary:
+            typeof parsed.summary === "string" ? parsed.summary.trim() : "",
+          garmentIds: masterGarmentIds,
+          dayPlans,
+          missingItems: Array.isArray(parsed.missingItems)
+            ? parsed.missingItems.filter(
+                (i): i is string => typeof i === "string" && Boolean(i.trim())
+              )
+            : [],
+          packingTips: Array.isArray(parsed.packingTips)
+            ? parsed.packingTips.filter(
+                (i): i is string => typeof i === "string" && Boolean(i.trim())
+              )
+            : [],
+        },
       });
     }
 

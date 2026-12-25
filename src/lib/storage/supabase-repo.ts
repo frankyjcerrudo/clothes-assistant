@@ -1,14 +1,18 @@
 "use client";
 
-import type {
-  Garment,
-  GarmentCategory,
-  GarmentStatus,
-  MemberTone,
-  Outfit,
-  Season,
-  TrendSource,
-  WardrobeMember,
+import {
+  sanitizeHttpUrl,
+  type Garment,
+  type GarmentCategory,
+  type GarmentStatus,
+  type LuggageSize,
+  type MemberTone,
+  type Outfit,
+  type Season,
+  type Suitcase,
+  type SuitcaseDayPlan,
+  type TrendSource,
+  type WardrobeMember,
 } from "@/types/wardrobe";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -57,8 +61,30 @@ interface GarmentRow {
   original_image_path: string | null;
   bg_removed: boolean;
   studio_enhanced?: boolean;
+  is_wishlist?: boolean;
+  purchase_url?: string | null;
+  price?: number | string | null;
   is_favorite: boolean;
   status: GarmentStatus;
+  created_at: string;
+}
+
+interface SuitcaseRow {
+  id: string;
+  household_id: string;
+  owner_id: string;
+  name: string;
+  destination: string;
+  days: number;
+  weather: string;
+  luggage_size: LuggageSize;
+  activities: string;
+  garment_ids: string[] | null;
+  packed_garment_ids: string[] | null;
+  day_plans: SuitcaseDayPlan[] | null;
+  missing_items: string[] | null;
+  packing_tips: string[] | null;
+  summary: string;
   created_at: string;
 }
 
@@ -205,10 +231,11 @@ export async function loadCloudWardrobe(householdId: string): Promise<{
   members: WardrobeMember[];
   garments: Garment[];
   outfits: Outfit[];
+  suitcases: Suitcase[];
 }> {
   const supabase = getSupabaseBrowserClient();
 
-  const [membersRes, garmentsRes, outfitsRes] = await Promise.all([
+  const [membersRes, garmentsRes, outfitsRes, suitcasesRes] = await Promise.all([
     supabase
       .from("wardrobe_members")
       .select("*")
@@ -224,15 +251,22 @@ export async function loadCloudWardrobe(householdId: string): Promise<{
       .select("*")
       .eq("household_id", householdId)
       .order("created_at", { ascending: false }),
+    supabase
+      .from("suitcases")
+      .select("*")
+      .eq("household_id", householdId)
+      .order("created_at", { ascending: false }),
   ]);
 
   if (membersRes.error) throw new Error(membersRes.error.message);
   if (garmentsRes.error) throw new Error(garmentsRes.error.message);
   if (outfitsRes.error) throw new Error(outfitsRes.error.message);
+  if (suitcasesRes.error) throw new Error(suitcasesRes.error.message);
 
   const memberRows = (membersRes.data ?? []) as MemberRow[];
   const garmentRows = (garmentsRes.data ?? []) as GarmentRow[];
   const outfitRows = (outfitsRes.data ?? []) as OutfitRow[];
+  const suitcaseRows = (suitcasesRes.data ?? []) as SuitcaseRow[];
 
   const pathsToSign: Array<string | null> = [];
   for (const m of memberRows) pathsToSign.push(m.try_on_photo_path);
@@ -280,7 +314,12 @@ export async function loadCloudWardrobe(householdId: string): Promise<{
     studioEnhanced: Boolean(g.studio_enhanced),
     isDemo: false,
     isFavorite: g.is_favorite,
-    status: g.status,
+    status: g.is_wishlist ? "wishlist" : g.status,
+    purchaseUrl: g.purchase_url ?? undefined,
+    price:
+      g.price !== null && g.price !== undefined && g.price !== ""
+        ? Number(g.price)
+        : undefined,
     createdAt: g.created_at,
   }));
 
@@ -304,7 +343,25 @@ export async function loadCloudWardrobe(householdId: string): Promise<{
     createdAt: o.created_at,
   }));
 
-  return { members, garments, outfits };
+  const suitcases: Suitcase[] = suitcaseRows.map((s) => ({
+    id: s.id,
+    ownerId: s.owner_id,
+    name: s.name,
+    destination: s.destination,
+    days: s.days,
+    weather: s.weather,
+    luggageSize: s.luggage_size,
+    activities: s.activities,
+    garmentIds: s.garment_ids ?? [],
+    packedGarmentIds: s.packed_garment_ids ?? [],
+    dayPlans: Array.isArray(s.day_plans) ? s.day_plans : [],
+    missingItems: s.missing_items ?? [],
+    packingTips: s.packing_tips ?? [],
+    summary: s.summary,
+    createdAt: s.created_at,
+  }));
+
+  return { members, garments, outfits, suitcases };
 }
 
 export async function claimCloudMember(memberId: string): Promise<void> {
@@ -418,8 +475,16 @@ export async function saveCloudGarment(
     original_image_path: originalPath,
     bg_removed: garment.bgRemoved,
     studio_enhanced: Boolean(garment.studioEnhanced),
+    is_wishlist: garment.status === "wishlist",
+    purchase_url: sanitizeHttpUrl(garment.purchaseUrl) ?? null,
+    price:
+      typeof garment.price === "number" &&
+      Number.isFinite(garment.price) &&
+      garment.price >= 0
+        ? Number(garment.price.toFixed(2))
+        : null,
     is_favorite: garment.isFavorite,
-    status: garment.status,
+    status: garment.status === "wishlist" ? "active" : garment.status,
     created_at: garment.createdAt,
   });
 
@@ -544,6 +609,49 @@ export async function deleteCloudOutfit(outfit: Outfit): Promise<void> {
     await supabase.storage
       .from(STORAGE_BUCKET)
       .remove([outfit.previewStoragePath]);
+  }
+}
+
+export async function saveCloudSuitcase(
+  householdId: string,
+  suitcase: Suitcase
+): Promise<Suitcase> {
+  const supabase = getSupabaseBrowserClient();
+  const { error } = await supabase.from("suitcases").upsert({
+    id: suitcase.id,
+    household_id: householdId,
+    owner_id: suitcase.ownerId,
+    name: suitcase.name,
+    destination: suitcase.destination,
+    days: Math.round(Math.min(30, Math.max(1, suitcase.days))),
+    weather: suitcase.weather,
+    luggage_size: suitcase.luggageSize,
+    activities: suitcase.activities,
+    garment_ids: suitcase.garmentIds,
+    packed_garment_ids: suitcase.packedGarmentIds,
+    day_plans: suitcase.dayPlans,
+    missing_items: suitcase.missingItems,
+    packing_tips: suitcase.packingTips,
+    summary: suitcase.summary,
+    created_at: suitcase.createdAt,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return suitcase;
+}
+
+export async function deleteCloudSuitcase(suitcaseId: string): Promise<void> {
+  const supabase = getSupabaseBrowserClient();
+  const { error } = await supabase
+    .from("suitcases")
+    .delete()
+    .eq("id", suitcaseId);
+
+  if (error) {
+    throw new Error(error.message);
   }
 }
 

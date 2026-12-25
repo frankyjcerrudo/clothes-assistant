@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Briefcase,
   Layers,
   Plus,
   Settings,
@@ -17,8 +18,9 @@ import { AddGarmentModal } from "./AddGarmentModal";
 
 const NAV_ITEMS = [
   { href: "/", label: "Armario", icon: Shirt },
-  { href: "/stylist", label: "Estilista IA", icon: Sparkles },
+  { href: "/stylist", label: "Estilista", icon: Sparkles },
   { href: "/outfits", label: "Outfits", icon: Layers },
+  { href: "/suitcase", label: "Maleta", icon: Briefcase },
   { href: "/settings", label: "Ajustes", icon: Settings },
 ] as const;
 
@@ -83,10 +85,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const totalCount = garments.filter((g) => g.status !== "archived").length;
+  const totalCount = garments.filter(
+    (g) => g.status !== "archived" && g.status !== "wishlist"
+  ).length;
   const countFor = (memberId: string) =>
-    garments.filter((g) => g.ownerId === memberId && g.status !== "archived")
-      .length;
+    garments.filter(
+      (g) =>
+        g.ownerId === memberId &&
+        g.status !== "archived" &&
+        g.status !== "wishlist"
+    ).length;
 
   return (
     <div className="min-h-[100dvh] flex flex-col lg:flex-row bg-[var(--ground)]">
@@ -105,7 +113,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Primary Action */}
         <button
           type="button"
-          onClick={openAddModal}
+          onClick={() => openAddModal()}
           className="pressable hover-primary w-full h-9 px-3 mb-6 rounded-[6px] bg-[var(--primary)] text-[var(--primary-ink)] text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer"
         >
           <Plus className="w-4 h-4" strokeWidth={1.75} />
@@ -282,7 +290,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         aria-label="Navegación móvil"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-[var(--surface)] border-t border-[var(--border)] safe-bottom"
       >
-        <div className="grid grid-cols-4 h-[60px]">
+        <div className="grid grid-cols-5 h-[60px]">
           {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
             const active =
               href === "/" ? pathname === "/" : pathname.startsWith(href);
