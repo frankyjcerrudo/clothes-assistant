@@ -734,20 +734,21 @@ Deno.serve(async (req: Request) => {
 
       const prompt = [
         "Eres un estilista experto en equipaje y armarios cápsula.",
-        `Prepara una maleta optimizada en español para ${memberName}.`,
+        `Prepara una maleta versátil y optimizada en español para ${memberName}.`,
         memberStyleNotes
           ? `Preferencias de estilo de ${memberName}: ${memberStyleNotes}`
           : null,
         destination ? `Destino: ${destination}.` : null,
-        `Duración: ${days} ${days === 1 ? "día" : "días"}.`,
+        `Duración aproximada: ${days} ${days === 1 ? "día" : "días"}.`,
         `Clima esperado: ${weather}.`,
         `Tipo de equipaje: ${luggageLabel}.`,
-        activities ? `Planes y eventos previstos: ${activities}.` : null,
-        "Objetivo: selecciona un conjunto coherente y combinable reutilizando pantalones, abrigos y calzado cuando tenga sentido.",
-        `En 'dayPlans', crea propuestas para los ${days} días (si son más de 7 días, agrupa tramos razonables o cubre al menos los momentos clave).`,
+        activities ? `Tipo de viaje y eventos: ${activities}.` : null,
+        "IMPORTANTE: NO generes un itinerario ni un plan de viaje turístico (no inventes excursiones, visitas ni agenda día por día). Céntrate exclusivamente en la ropa.",
+        "Objetivo: selecciona en 'garmentIds' un conjunto coherente y muy combinable reutilizando pantalones, abrigos y calzado para cubrir varios días con el mínimo volumen.",
+        "En 'dayPlans', propón entre 2 y 4 combinaciones de outfits versátiles que sirvan para varios días reutilizando las prendas de la maleta. Si el usuario menciona algún evento concreto (ej. cena arreglada, boda, reunión), incluye una sugerencia de outfit dedicada a ese evento. Usa en 'dayLabel' un nombre breve de la combinación o evento (ej. 'Look base urbano', 'Opción cómoda para varios días', 'Outfit para la cena'), NO 'Día 1 / Día 2'.",
         "En 'missingItems', lista básicos que no estén en el catálogo o accesorios prácticos para el viaje (ej. ropa interior, pijama, paraguas, cargador, calzado cómodo si falta).",
-        "En 'packingTips', da 3-5 consejos cortos de doblado, capas o combinación.",
-        "REGLA CRÍTICA: en 'garmentIds' (tanto global como en cada día) SOLO puedes usar IDs exactos de la lista siguiente. No inventes prendas.",
+        "En 'packingTips', da 3-5 consejos cortos para combinar las prendas entre varios días, jugar con capas y optimizar espacio en la maleta.",
+        "REGLA CRÍTICA: en 'garmentIds' (tanto global como en cada combinación) SOLO puedes usar IDs exactos de la lista siguiente. No inventes prendas.",
         "Catálogo disponible:",
         catalogText,
       ]
@@ -800,11 +801,11 @@ Deno.serve(async (req: Request) => {
             dayLabel:
               typeof entry?.dayLabel === "string" && entry.dayLabel.trim()
                 ? entry.dayLabel.trim()
-                : `Día ${idx + 1}`,
+                : `Combinación ${idx + 1}`,
             occasion:
               typeof entry?.occasion === "string" && entry.occasion.trim()
                 ? entry.occasion.trim()
-                : "Viaje",
+                : "Versátil",
             garmentIds: ids,
             note: typeof entry?.note === "string" ? entry.note.trim() : "",
           };

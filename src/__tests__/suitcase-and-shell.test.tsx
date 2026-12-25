@@ -86,10 +86,16 @@ const SAVED_SUITCASE: Suitcase = {
   packedGarmentIds: ["g1"],
   dayPlans: [
     {
-      dayLabel: "Día 1",
-      occasion: "Viaje y museos",
+      dayLabel: "Look urbano versátil",
+      occasion: "Varios días",
       garmentIds: ["g1", "g2"],
-      note: "Cálido y cómodo",
+      note: "Cálido y fácil de combinar",
+    },
+    {
+      dayLabel: "Cena arreglada",
+      occasion: "Evento",
+      garmentIds: ["g1", "g2"],
+      note: "Capas limpias para la noche",
     },
   ],
   missingItems: ["Paraguas"],
@@ -167,14 +173,17 @@ describe("SuitcasePage, AppShell counts & AuthGate", () => {
 
     expect(screen.getByRole("heading", { name: "Fin de semana en Madrid" })).toBeInTheDocument();
     expect(screen.getByText(/Checklist de prendas \(1\/2\)/)).toBeInTheDocument();
+    expect(screen.getByText("Ideas de outfits y eventos")).toBeInTheDocument();
+    expect(screen.getByText("Look urbano versátil")).toBeInTheDocument();
+    expect(screen.getByText("Cena arreglada")).toBeInTheDocument();
 
     // Toggle unpacked item
     const jerseyBtn = screen.getByRole("button", { name: /Jersey negro/i });
     await user.click(jerseyBtn);
     expect(togglePackedSpy).toHaveBeenCalledWith("sc-1", "g2");
 
-    // Save day outfit
-    await user.click(screen.getByRole("button", { name: "Guardar outfit" }));
+    // Save first suggested outfit
+    await user.click(screen.getAllByRole("button", { name: "Guardar outfit" })[0]);
     expect(addOutfitSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         ownerId: "m1",
@@ -199,10 +208,10 @@ describe("SuitcasePage, AppShell counts & AuthGate", () => {
           garmentIds: ["g1", "g2"],
           dayPlans: [
             {
-              dayLabel: "Día 1",
-              occasion: "Llegada",
+              dayLabel: "Look base",
+              occasion: "Varios días",
               garmentIds: ["g1", "g2"],
-              note: "Cómodo",
+              note: "Fácil de combinar",
             },
           ],
           missingItems: ["Chubasquero"],

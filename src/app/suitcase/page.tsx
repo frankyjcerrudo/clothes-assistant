@@ -230,7 +230,7 @@ export default function SuitcasePage() {
       next.add(key);
       return next;
     });
-    notify(`Look de ${dayLabel} guardado en Outfits.`);
+    notify(`Outfit "${dayLabel}" guardado en Outfits.`);
   };
 
   return (
@@ -514,14 +514,14 @@ export default function SuitcasePage() {
                 htmlFor="sc-activities"
                 className="block text-[12px] font-medium text-[var(--muted)] mb-1.5"
               >
-                Planes y eventos
+                Tipo de viaje y eventos (opcional)
               </label>
               <textarea
                 id="sc-activities"
                 rows={2}
                 value={activities}
                 onChange={(e) => setActivities(e.target.value)}
-                placeholder="Ej. Mucho caminar, 1 cena arreglada, visita a museos, comida informal..."
+                placeholder="Ej. Escapada urbana cómoda, 1 cena arreglada, reunión de trabajo..."
                 className="w-full px-3 py-2 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[14px] text-[var(--text)] resize-none placeholder:text-[var(--faint)]"
               />
             </div>
@@ -615,12 +615,16 @@ export default function SuitcasePage() {
                 </div>
               </div>
 
-              {/* Day plans preview */}
+              {/* Versatile outfits & event suggestions */}
               {draftPlan.dayPlans.length > 0 && (
                 <div>
-                  <h3 className="text-[13px] font-semibold text-[var(--text)] mb-2.5">
-                    Outfits por día
+                  <h3 className="text-[13px] font-semibold text-[var(--text)]">
+                    Ideas de outfits y eventos
                   </h3>
+                  <p className="text-[12px] text-[var(--muted)] mt-0.5 mb-2.5">
+                    Combinaciones versátiles para varios días y looks sugeridos
+                    para tus eventos.
+                  </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {draftPlan.dayPlans.map((day, idx) => (
                       <div
@@ -797,7 +801,7 @@ export default function SuitcasePage() {
                   </p>
                   {selectedSuitcase.activities && (
                     <p className="text-[12px] text-[var(--muted)] mt-1">
-                      Planes: {selectedSuitcase.activities}
+                      Eventos / contexto: {selectedSuitcase.activities}
                     </p>
                   )}
                   {selectedSuitcase.summary && (
@@ -917,12 +921,16 @@ export default function SuitcasePage() {
                 </div>
               </div>
 
-              {/* Day plans */}
+              {/* Versatile outfits & event suggestions */}
               {selectedSuitcase.dayPlans.length > 0 && (
                 <div>
-                  <h3 className="text-[13px] font-semibold text-[var(--text)] mb-2.5">
-                    Outfits por día
+                  <h3 className="text-[13px] font-semibold text-[var(--text)]">
+                    Ideas de outfits y eventos
                   </h3>
+                  <p className="text-[12px] text-[var(--muted)] mt-0.5 mb-2.5">
+                    Combinaciones versátiles para varios días y looks sugeridos
+                    para tus eventos.
+                  </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {selectedSuitcase.dayPlans.map((day, idx) => {
                       const dayKey = `${selectedSuitcase.id}-${idx}`;
