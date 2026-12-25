@@ -7,45 +7,6 @@ import { normalizeAndCompressImage } from "@/lib/image/process";
 import { useWardrobe } from "@/components/WardrobeProvider";
 import { CloudSyncCard } from "@/components/CloudSyncCard";
 
-const ROADMAP = [
-  {
-    phase: "Fase 1",
-    title: "Concepto y estructura del proyecto",
-    status: "Hecho",
-    done: true,
-  },
-  {
-    phase: "Fase 2",
-    title: "Interfaz base, dos armarios y catálogo de ejemplo",
-    status: "Hecho",
-    done: true,
-  },
-  {
-    phase: "Fase 3",
-    title: "Subida de fotos y recorte automático de fondo",
-    status: "Hecho",
-    done: true,
-  },
-  {
-    phase: "Fase 4",
-    title: "IA con Gemini: auto-etiquetado, estilista y probador visual",
-    status: "Hecho",
-    done: true,
-  },
-  {
-    phase: "Fase 5",
-    title: "Sincronización en la nube con Supabase para los dos",
-    status: "Hecho",
-    done: true,
-  },
-  {
-    phase: "Fase 6",
-    title: "Edge Function + exportación estática para GitHub Pages",
-    status: "Hecho",
-    done: true,
-  },
-] as const;
-
 export default function SettingsPage() {
   const {
     members,
@@ -137,8 +98,8 @@ export default function SettingsPage() {
           Ajustes
         </h1>
         <p className="mt-1 text-[14px] text-[var(--muted)]">
-          Personaliza los dos perfiles, la conexión con Gemini IA y el estado de
-          las fases.
+          Personaliza los dos perfiles, la sincronización en la nube y la
+          conexión con Gemini IA.
         </p>
       </div>
 
@@ -379,36 +340,6 @@ export default function SettingsPage() {
           </div>
         </section>
       )}
-
-      {/* Roadmap */}
-      <section className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
-        <h2 className="text-[16px] font-semibold text-[var(--text)] mb-3">
-          Hoja de ruta por fases
-        </h2>
-        <ul className="divide-y divide-[var(--rule)]">
-          {ROADMAP.map((item) => (
-            <li
-              key={item.phase}
-              className="py-3 flex items-center justify-between gap-4"
-            >
-              <div className="min-w-0">
-                <p className="text-[14px] font-medium text-[var(--text)]">
-                  {item.phase} · {item.title}
-                </p>
-              </div>
-              <span
-                className={`text-[11px] font-medium px-2 py-0.5 rounded-[4px] shrink-0 whitespace-nowrap ${
-                  item.done
-                    ? "bg-[var(--accent-soft)] text-[var(--accent)]"
-                    : "bg-[var(--raised)] text-[var(--muted)]"
-                }`}
-              >
-                {item.status}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
     </div>
   );
 }
