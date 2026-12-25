@@ -187,6 +187,9 @@ export function AddGarmentModal() {
         setStyles(a.styles);
         setFormality(Math.round(Math.min(5, Math.max(1, a.formality))));
         setMaterial(a.material);
+        if (a.brand?.trim()) {
+          setBrand(a.brand.trim());
+        }
         setNotes(a.notes);
         setAiDone(true);
       } catch {

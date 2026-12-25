@@ -40,6 +40,7 @@ export interface GarmentAnalysis {
   styles: string[];
   formality: number;
   material: string;
+  brand?: string;
   notes: string;
 }
 

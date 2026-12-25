@@ -172,6 +172,7 @@ export function GarmentDetailDialog({
     await onSave({
       ...draft,
       name: draft.name.trim() || "Prenda sin título",
+      brand: draft.brand?.trim() || undefined,
       notes: draft.notes?.trim() || "",
       purchaseUrl: sanitizeHttpUrl(draft.purchaseUrl),
       price: resolvePrice(),
@@ -187,6 +188,7 @@ export function GarmentDetailDialog({
       ...draft,
       status: "active",
       name: draft.name.trim() || "Prenda sin título",
+      brand: draft.brand?.trim() || undefined,
       notes: draft.notes?.trim() || "",
       purchaseUrl: sanitizeHttpUrl(draft.purchaseUrl),
       price: resolvePrice(),
@@ -517,6 +519,7 @@ export function GarmentDetailDialog({
               styles: a.styles,
               formality: Math.round(Math.min(5, Math.max(1, a.formality))),
               material: a.material,
+              brand: a.brand?.trim() || prev.brand,
               notes: a.notes,
             }
           : prev
@@ -1067,6 +1070,27 @@ export function GarmentDetailDialog({
                     );
                   })}
                 </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="g-brand"
+                  className="block text-[12px] font-medium text-[var(--muted)] mb-1.5"
+                >
+                  Marca (opcional)
+                </label>
+                <input
+                  id="g-brand"
+                  type="text"
+                  value={draft.brand ?? ""}
+                  onChange={(e) =>
+                    setDraft((prev) =>
+                      prev ? { ...prev, brand: e.target.value } : prev
+                    )
+                  }
+                  placeholder="Ej. Zara, COS, Nike..."
+                  className="w-full h-10 px-3 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] text-[14px] text-[var(--text)] placeholder:text-[var(--faint)]"
+                />
               </div>
 
               <div>

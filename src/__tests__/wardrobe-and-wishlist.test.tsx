@@ -11,6 +11,8 @@ const deleteGarmentSpy = vi.fn();
 const openAddModalSpy = vi.fn();
 const closeAddModalSpy = vi.fn();
 const toggleFavoriteSpy = vi.fn();
+const analyzeGarmentSpy = vi.fn();
+const generateStudioSpy = vi.fn();
 
 const MEMBERS: WardrobeMember[] = [
   { id: "m1", name: "Franky", tone: "sage", styleNotes: "", createdAt: "2026-01-01T00:00:00Z" },
@@ -106,6 +108,11 @@ vi.mock("@/lib/image/process", async (importOriginal) => {
   };
 });
 
+vi.mock("@/lib/ai/client", () => ({
+  analyzeGarmentWithAi: (...args: unknown[]) => analyzeGarmentSpy(...args),
+  generateStudioGarmentPhoto: (...args: unknown[]) => generateStudioSpy(...args),
+}));
+
 import {
   extractDominantColor,
   normalizeAndCompressImage,
@@ -124,6 +131,10 @@ describe("WardrobeGrid, Wishlist, AddGarmentModal & GarmentDetailDialog", () => 
     openAddModalSpy.mockReset();
     closeAddModalSpy.mockReset();
     toggleFavoriteSpy.mockReset();
+    analyzeGarmentSpy.mockReset();
+    generateStudioSpy.mockReset().mockResolvedValue({
+      error: "skip studio in test",
+    });
     vi.mocked(normalizeAndCompressImage).mockResolvedValue({
       dataUrl: "data:image/png;base64,COMPRESSED",
       blob: new Blob(["x"], { type: "image/png" }),
@@ -290,5 +301,56 @@ describe("WardrobeGrid, Wishlist, AddGarmentModal & GarmentDetailDialog", () => 
       );
     });
     expect(closeAddModalSpy).toHaveBeenCalled();
+  });
+
+  it("auto-fills visible brand returned by Gemini AI analysis in AddGarmentModal", async () => {
+    const user = userEvent.setup();
+    contextValue = {
+      ...contextValue,
+      isAddModalOpen: true,
+      geminiConfigured: true,
+      authUser: { id: "u1", email: "franky@test.com" },
+    };
+
+    analyzeGarmentSpy.mockResolvedValueOnce({
+      data: {
+        analysis: {
+          name: "Gorra deportiva negra",
+          category: "accessories",
+          subcategory: "Gorra",
+          primaryColor: "Negro",
+          primaryColorHex: "#1F1F1F",
+          seasons: ["spring", "summer"],
+          styles: ["sport"],
+          formality: 1,
+          material: "Algodón",
+          brand: "Nike",
+          notes: "Logotipo bordado frontal.",
+        },
+      },
+    });
+
+    render(<AddGarmentModal />);
+
+    const dialog = screen.getByRole("dialog");
+    const fileInput = dialog.querySelectorAll('input[type="file"]')[1] as HTMLInputElement;
+    const file = new File(["img"], "gorra.png", { type: "image/png" });
+    await user.upload(fileInput, file);
+
+    await waitFor(() => {
+      expect(within(dialog).getByLabelText(/Marca \(opcional\)/i)).toHaveValue("Nike");
+    });
+
+    await user.click(within(dialog).getByRole("button", { name: "Guardar prenda" }));
+
+    await waitFor(() => {
+      expect(addGarmentSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Gorra deportiva negra",
+          category: "accessories",
+          brand: "Nike",
+        })
+      );
+    });
   });
 });

@@ -277,6 +277,11 @@ const ANALYSIS_JSON_SCHEMA = {
     styles: { type: "array", items: { type: "string" } },
     formality: { type: "number" },
     material: { type: "string" },
+    brand: {
+      type: "string",
+      description:
+        "Marca visible en logotipo, etiqueta o detalle inequívoco de la prenda/accesorio; cadena vacía '' si no es evidente.",
+    },
     notes: { type: "string" },
   },
   required: [
@@ -289,6 +294,7 @@ const ANALYSIS_JSON_SCHEMA = {
     "styles",
     "formality",
     "material",
+    "brand",
     "notes",
   ],
 };
@@ -427,9 +433,10 @@ Deno.serve(async (req: Request) => {
 
       const { mimeType, data } = parseDataUrl(imageDataUrl);
       const prompt = [
-        "Analiza la prenda de ropa principal de esta imagen y cataloga sus atributos en español natural.",
+        "Analiza la prenda de ropa o accesorio principal de esta imagen y cataloga sus atributos en español natural.",
         "Elige exactamente una categoría de: tops (parte de arriba), bottoms (parte de abajo), full_body (vestido/mono), outerwear (abrigos/chaquetas/blazers), shoes (calzado) o accessories (bolsos, cinturones, bufandas, gafas, etc.).",
         "Sé preciso con el color dominante (nombre en español y HEX de 7 caracteres) y con el tejido aparente.",
+        "Si la marca es claramente visible en un logotipo, etiqueta o detalle inequívoco de la foto, indícala en 'brand' con su nombre oficial; si no se distingue con seguridad, devuelve 'brand' como cadena vacía '' sin inventarla.",
       ].join(" ");
 
       const interaction = await callGeminiInteractions(geminiApiKey, {
@@ -492,6 +499,19 @@ Deno.serve(async (req: Request) => {
             typeof raw.material === "string" && raw.material.trim()
               ? raw.material.trim()
               : "Sin especificar",
+          brand: (() => {
+            if (typeof raw.brand !== "string") return "";
+            const trimmed = raw.brand.trim();
+            if (
+              !trimmed ||
+              /^(ninguna|desconocida|sin marca|no visible|n\/a|none|unknown)$/i.test(
+                trimmed
+              )
+            ) {
+              return "";
+            }
+            return trimmed;
+          })(),
           notes: typeof raw.notes === "string" ? raw.notes.trim() : "",
         },
       });
